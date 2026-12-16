@@ -85,3 +85,59 @@ test("startup loader reads common Git environment aliases and default repo", () 
   });
   assert.equal(gitEnvironment({}).repository, "https://github.com/trobotzzz/openclaw-ptero");
 });
+
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const zlib = require("node:zlib");
+const { extractTarGz } = require("../admin/universal-startup-loader.js");
+
+function tarRecord(name, data = Buffer.alloc(0), type = "0") {
+  const header = Buffer.alloc(512);
+  header.write(name, 0, 100, "utf8");
+  header.write("0000700\0", 100, 8, "ascii");
+  header.write("0000000\0", 108, 8, "ascii");
+  header.write("0000000\0", 116, 8, "ascii");
+  header.write(data.length.toString(8).padStart(11, "0") + "\0", 124, 12, "ascii");
+  header.write("00000000000\0", 136, 12, "ascii");
+  header.fill(32, 148, 156);
+  header.write(type, 156, 1, "ascii");
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  let checksum = 0;
+  for (const byte of header) checksum += byte;
+  header.write(checksum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
+  const padding = Buffer.alloc((512 - (data.length % 512)) % 512);
+  return Buffer.concat([header, data, padding]);
+}
+
+test("GitHub tar archive extraction strips its wrapper folder safely", () => {
+  const archive = zlib.gzipSync(Buffer.concat([
+    tarRecord("repo-main/", Buffer.alloc(0), "5"),
+    tarRecord("repo-main/package.json", Buffer.from('{"name":"test"}\n')),
+    tarRecord("repo-main/index.js", Buffer.from('console.log("ok")\n')),
+    Buffer.alloc(1024)
+  ]));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-loader-test-"));
+  try {
+    const count = extractTarGz(archive, temp);
+    assert.equal(count, 2);
+    assert.equal(fs.readFileSync(path.join(temp, "package.json"), "utf8"), '{"name":"test"}\n');
+    assert.equal(fs.readFileSync(path.join(temp, "index.js"), "utf8"), 'console.log("ok")\n');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("GitHub tar archive traversal is rejected", () => {
+  const archive = zlib.gzipSync(Buffer.concat([
+    tarRecord("repo-main/../../outside.txt", Buffer.from("bad")),
+    Buffer.alloc(1024)
+  ]));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-loader-bad-"));
+  try {
+    assert.throws(() => extractTarGz(archive, temp), /path tidak aman/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
