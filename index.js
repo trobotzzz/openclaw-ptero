@@ -177,7 +177,7 @@ function validateTls(certFile, keyFile, domain) {
   const key = crypto.createPrivateKey(keyPem);
   const certPublic = certificate.publicKey.export({ type: "spki", format: "der" });
   const keyPublic = crypto.createPublicKey(key).export({ type: "spki", format: "der" });
-  if (!crypto.timingSafeEqual(certPublic, keyPublic)) fail("Certificate dan private key tidak cocok.");
+  if (certPublic.length !== keyPublic.length || !crypto.timingSafeEqual(certPublic, keyPublic)) fail("Certificate dan private key tidak cocok.");
   if (!certificate.checkHost(domain)) fail("Sertifikat tidak mencakup domain " + domain + ".");
   const now = Date.now();
   if (now < Date.parse(certificate.validFrom)) fail("Sertifikat belum berlaku.");
@@ -215,7 +215,14 @@ function npmSupportsAllowScripts(v) {
 
 function runtimePath(config) {
   if (config.runtimeDirectory && config.runtimeDirectory !== "auto") return resolvePath(config.runtimeDirectory, config.runtimeDirectory);
-  return path.join(os.tmpdir(), "openclaw-ptero-runtime");
+  const temporary = path.join(os.tmpdir(), "openclaw-ptero-runtime");
+  try {
+    canWrite(path.dirname(temporary));
+    return temporary;
+  } catch (_) {
+    log("WARNING", "Direktori sementara tidak dapat ditulis; runtime memakai fallback .openclaw-runtime di direktori server.");
+    return path.join(ROOT, ".openclaw-runtime");
+  }
 }
 
 function installedRuntimeVersion(directory) {
@@ -516,8 +523,13 @@ async function start() {
     process.exitCode = 1;
   });
   child.once("exit", (code, signal) => {
-    if (!stopping) log("ERROR", "Gateway berhenti (exit=" + code + ", signal=" + signal + ").");
-    process.exit(code === 0 && stopping ? 0 : (code || 1));
+    if (stopping) {
+      log("STOP", "Gateway berhenti dengan bersih.");
+      process.exit(0);
+      return;
+    }
+    log("ERROR", "Gateway berhenti (exit=" + code + ", signal=" + signal + ").");
+    process.exit(code === 0 ? 0 : (code || 1));
   });
 
   await waitForGateway(gatewayPort, child);
