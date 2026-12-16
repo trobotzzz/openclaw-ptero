@@ -1,4 +1,4 @@
-name: Bootstrap checks
+name: Pemeriksaan bootstrap
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Node ${{ matrix.node }}
+    name: Node.js ${{ matrix.node }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Check launcher syntax
+      - name: Periksa sintaks launcher
         run: node --check index.js && node --check admin/universal-startup-loader.js
-      - name: Run compatibility tests
+      - name: Jalankan pengujian
         run: npm test
