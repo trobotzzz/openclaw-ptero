@@ -2,7 +2,7 @@
   "name": "openclaw-ptero",
   "version": "1.2.0",
   "private": true,
-  "description": "Bootstrap-compatible OpenClaw Gateway deployment for Pterodactyl",
+  "description": "Penerapan OpenClaw Gateway melalui Pterodactyl",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
