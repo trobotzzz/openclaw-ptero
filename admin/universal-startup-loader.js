@@ -328,7 +328,7 @@ async function updateRepository(git, source) {
     try {
       await runGitClone(git, source, staging);
     } catch (gitError) {
-      log("WARNING", "Git clone tidak berhasil; beralih ke GitHub Archive: " + gitError.message);
+      log("PERINGATAN", "Git clone tidak berhasil; beralih ke GitHub Archive: " + gitError.message);
       fs.rmSync(staging, { recursive: true, force: true });
       fs.mkdirSync(staging, { recursive: true });
       method = "archive";
@@ -363,7 +363,7 @@ async function updateRepository(git, source) {
 function launchApplication() {
   const entry = path.join(ROOT, "index.js");
   if (!fs.existsSync(entry)) throw new Error("index.js tidak ada. Loader belum dapat memasang source wrapper.");
-  log("START", "Menjalankan OpenClaw melalui " + entry + ".");
+  log("MULAI", "Menjalankan OpenClaw melalui " + entry + ".");
   const child = spawn(process.execPath, [entry], {
     cwd: ROOT,
     env: process.env,
@@ -377,7 +377,7 @@ function launchApplication() {
     });
   }
   child.on("error", (error) => {
-    log("ERROR", "Tidak dapat menjalankan launcher: " + error.message);
+    log("GAGAL", "Tidak dapat menjalankan launcher: " + error.message);
     process.exitCode = 1;
   });
   child.on("exit", (code, signal) => {
