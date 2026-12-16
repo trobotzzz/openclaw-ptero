@@ -1,6 +1,6 @@
 {
   "name": "openclaw-ptero",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Bootstrap-compatible OpenClaw Gateway deployment for Pterodactyl",
   "main": "index.js",
