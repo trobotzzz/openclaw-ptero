@@ -34,7 +34,7 @@ function fail(message) {
 }
 
 function parseVersion(value) {
-  const match = String(value || "").match(/v?(\\d+)\\.(\\d+)\\.(\\d+)/);
+  const match = String(value || "").match(/v?(\d+)\.(\d+)\.(\d+)/);
   return match ? { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) } : null;
 }
 
