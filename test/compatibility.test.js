@@ -136,7 +136,7 @@ test("GitHub tar archive traversal is rejected", () => {
   ]));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-loader-bad-"));
   try {
-    assert.throws(() => extractTarGz(archive, temp), /path tidak aman/);
+    assert.throws(() => extractTarGz(archive, temp), /jalur file tidak aman/);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
