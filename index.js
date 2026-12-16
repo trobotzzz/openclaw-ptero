@@ -112,6 +112,22 @@ function atomicWrite(file, content, mode = 0o600) {
   try { fs.chmodSync(file, mode); } catch (_) {}
 }
 
+function ensureRootManifest() {
+  const manifest = path.join(ROOT, "package.json");
+  if (fs.existsSync(manifest)) return;
+  const compatibilityManifest = {
+    name: "openclaw-ptero",
+    version: "1.1.0",
+    private: true,
+    description: "Bootstrap-compatible OpenClaw Gateway deployment for Pterodactyl",
+    main: "index.js",
+    scripts: { start: "node index.js", test: "node --test" },
+    engines: { node: ">=24.16.0 <25 || >=26.1.0" }
+  };
+  atomicWrite(manifest, JSON.stringify(compatibilityManifest, null, 2) + "\n", 0o600);
+  log("BOOTSTRAP", "Root compatibility package.json dibuat otomatis.");
+}
+
 function readControlFile() {
   if (!fs.existsSync(CONTROL_FILE)) {
     atomicWrite(CONTROL_FILE, JSON.stringify(DEFAULTS, null, 2) + "\n", 0o600);
@@ -442,6 +458,7 @@ async function listen(server, port) {
 }
 
 async function start() {
+  ensureRootManifest();
   log("PREFLIGHT", "Node " + process.version + " | platform=" + process.platform + " | arch=" + process.arch);
   if (!supportedNode(process.version)) {
     fail("Versi Node " + process.version + " tidak didukung. Gunakan Node 24.16.0+ pada jalur 24.x atau Node 26.1.0+ (versi patch keamanan terbaru disarankan).");
