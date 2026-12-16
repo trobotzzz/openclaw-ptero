@@ -56,10 +56,10 @@ Gunakan variable Git pada egg Pterodactyl:
 | Install Branch | `main` |
 | Git Username | Kosongkan untuk repository publik |
 | Git Access Token | Kosongkan untuk repository publik |
-| Command Run | `npm install --omit=dev` |
+| Command Run | `npm install --omit=dev --allow-scripts=openclaw` |
 | Command Start Bot | `npm start` |
 
-Jika egg meminta perintah instalasi dan startup secara terpisah, jangan masukkan `npm start` ke tahap instalasi. Jalankan sebagai startup command.
+Perintah di atas mengizinkan lifecycle script resmi paket OpenClaw pada npm 11.16+/12. Jika egg kamu memakai npm 11.15 atau lebih lama, gunakan `npm install --omit=dev` (tanpa flag tersebut). Jika egg meminta perintah instalasi dan startup secara terpisah, jangan masukkan `npm start` ke tahap instalasi. Jalankan sebagai startup command.
 
 ### 2. Atur alokasi port
 
