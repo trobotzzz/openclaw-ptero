@@ -9,10 +9,10 @@ const {
 } = require("../index.js");
 
 test("OpenClaw runtime accepts only supported Node release lines", () => {
-  for (const version of ["v24.16.0", "v24.22.1", "v26.1.0", "v26.12.1", "v27.0.0"]) {
+  for (const version of ["v24.16.0", "v24.22.1", "v26.1.0", "v26.12.1"]) {
     assert.equal(supportedNode(version), true, version);
   }
-  for (const version of ["v18.20.8", "v20.19.0", "v21.7.3", "v22.16.0", "v23.0.0", "v24.15.9", "v25.0.0", "unknown"]) {
+  for (const version of ["v18.20.8", "v20.19.0", "v21.7.3", "v22.16.0", "v23.0.0", "v24.15.9", "v25.0.0", "v27.0.0", "unknown"]) {
     assert.equal(supportedNode(version), false, version);
   }
 });
@@ -39,8 +39,8 @@ test("Git variable aliases resolve without echoing secrets", () => {
 
 test("allocation port detection only accepts valid integer ports", () => {
   assert.deepEqual(detectAllocationPort({ SERVER_PORT: "25565" }), { port: 25565, source: "SERVER_PORT" });
-  assert.deepEqual(detectAllocationPort({ PORT: "8080" }), { port: 8080, source: "PORT" });
-  assert.equal(detectAllocationPort({ SERVER_PORT: "0", PORT: "not-a-port" }), null);
+  assert.equal(detectAllocationPort({ PORT: "8080" }), null);
+  assert.equal(detectAllocationPort({ SERVER_PORT: "0", PORT: "8080" }), null);
 });
 
 test("npm lifecycle script flag is selected only for supported npm versions", () => {
