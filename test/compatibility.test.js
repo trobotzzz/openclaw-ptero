@@ -49,3 +49,39 @@ test("npm lifecycle script flag is selected only for supported npm versions", ()
   assert.equal(npmSupportsAllowScripts(parseVersion("11.16.0")), true);
   assert.equal(npmSupportsAllowScripts(parseVersion("12.2.1")), true);
 });
+
+const {
+  parseGithubRepository,
+  safeArchivePath,
+  gitEnvironment
+} = require("../admin/universal-startup-loader.js");
+
+test("GitHub repository URL parser accepts HTTPS and SSH forms", () => {
+  assert.equal(parseGithubRepository("https://github.com/example/project"), "example/project");
+  assert.equal(parseGithubRepository("https://github.com/example/project.git"), "example/project");
+  assert.equal(parseGithubRepository("git@github.com:example/project.git"), "example/project");
+  assert.throws(() => parseGithubRepository("https://user:token@github.com/example/project"));
+  assert.throws(() => parseGithubRepository("https://gitlab.com/example/project"));
+});
+
+test("archive path validation blocks absolute paths and traversal", () => {
+  assert.equal(safeArchivePath("top-level/src/index.js"), "top-level/src/index.js");
+  assert.equal(safeArchivePath("../../etc/passwd"), null);
+  assert.equal(safeArchivePath("/etc/passwd"), null);
+  assert.equal(safeArchivePath("C:/Windows/system.ini"), null);
+});
+
+test("startup loader reads common Git environment aliases and default repo", () => {
+  assert.deepEqual(gitEnvironment({
+    GIT_ADDRESS: "https://github.com/example/project",
+    BRANCH: "stable",
+    USERNAME: "reader",
+    ACCESS_TOKEN: "secret"
+  }), {
+    repository: "https://github.com/example/project",
+    branch: "stable",
+    username: "reader",
+    token: "secret"
+  });
+  assert.equal(gitEnvironment({}).repository, "https://github.com/trobotzzz/openclaw-ptero");
+});
