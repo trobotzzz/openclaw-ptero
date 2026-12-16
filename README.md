@@ -64,7 +64,7 @@ Set the Git variables provided by your Egg:
 
 For a private deployment-wrapper repository, use the username/token fields supported by the Egg. Do not put a GitHub token in this repository, in `openclaw-ptero.json`, or in a public issue.
 
-The launcher recognizes common environment aliases (`GIT_REPO_ADDRESS` / `GIT_ADDRESS`, `INSTALL_BRANCH` / `BRANCH`, `GIT_USERNAME` / `USERNAME`, and `GIT_ACCESS_TOKEN` / `ACCESS_TOKEN`) for diagnostics. The actual clone/authentication step is performed by the Egg before the launcher starts; this avoids placing Git credentials in a URL or a persistent Git remote.
+The launcher recognizes common environment aliases (`GIT_REPO_ADDRESS` / `GIT_ADDRESS`, `INSTALL_BRANCH` / `BRANCH`, `GIT_USERNAME` / `USERNAME`, and `GIT_ACCESS_TOKEN` / `ACCESS_TOKEN`) for diagnostics. The actual clone/authentication step is performed by the Egg before the launcher starts. This repository never prints or persists the token, but it cannot guarantee how a third-party Egg handles its own Git credentials; for a private repository, use a read-only token and verify the Egg does not leave credentials in a remote URL or logs.
 
 ### Command variables
 
@@ -172,7 +172,7 @@ Use a publicly trusted certificate for the domain if browsers must trust the HTT
 
 ### Provider port rules
 
-Configure your DNS and provider's domain/port forwarding feature manually so that HTTPS traffic for `router.zesya.my.id` reaches the server's Pterodactyl allocation port. The internal HTTPS listener binds only to a port supplied by the Egg; it does not guess a public port.
+Configure your DNS and provider's domain/port forwarding feature manually so that HTTPS traffic for `router.zesya.my.id` reaches the server's Pterodactyl allocation port. The internal HTTPS listener binds only to a port supplied by the Egg; it does not guess a public port. The provider rule must preserve/pass through the TLS connection to the container listener. If the provider terminates HTTPS itself and forwards plain HTTP, this in-container TLS design must be changed to match that provider's mode.
 
 No Cloudflare Tunnel is created or required. No provider API or Cloudflare API is called by the launcher.
 
