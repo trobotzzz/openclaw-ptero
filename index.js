@@ -43,7 +43,7 @@ function supportedNode(value) {
   if (!v) return false;
   if (v.major === 24) return v.minor >= 16;
   if (v.major === 26) return v.minor >= 1;
-  return v.major >= 27;
+  return false;
 }
 
 function firstEnv(keys) {
@@ -71,7 +71,7 @@ function resolveGitVariables(env = process.env) {
 }
 
 function detectAllocationPort(env = process.env) {
-  const keys = ["SERVER_PORT", "P_SERVER_PORT", "SERVER_PORT_1", "ALLOCATED_PORT", "PTERODACTYL_SERVER_PORT", "PORT"];
+  const keys = ["SERVER_PORT", "P_SERVER_PORT", "SERVER_PORT_1", "ALLOCATED_PORT", "PTERODACTYL_SERVER_PORT"];
   for (const key of keys) {
     const raw = env[key];
     if (!raw) continue;
