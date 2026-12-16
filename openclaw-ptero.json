@@ -1,0 +1,9 @@
+{
+  "openclawVersion": "2026.12.13",
+  "domain": "router.zesya.my.id",
+  "publicUrl": "https://router.zesya.my.id",
+  "runtimeDirectory": "auto",
+  "stateDirectory": ".openclaw-data",
+  "certificateFile": "ssl/origin-cert.pem",
+  "privateKeyFile": "ssl/origin-key.pem"
+}
