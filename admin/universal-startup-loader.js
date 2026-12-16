@@ -161,7 +161,7 @@ function extractTarGz(archive, destination) {
 }
 
 function preserveLocalFile(relative, target) {
-  if (relative === "openclaw-ptero.json") return fs.existsSync(target);
+  if (relative === "openclaw-ptero.json" || relative === "external-storage.json") return fs.existsSync(target);
   if (relative === ".pterodactyl-source.json") return false;
   if (relative === "ssl/origin-cert.pem" || relative === "ssl/origin-key.pem") return fs.existsSync(target);
   if (relative.startsWith(".openclaw-data/") || relative === ".openclaw-data") return true;
@@ -315,7 +315,7 @@ async function updateRepository(git, source) {
   try { marker = JSON.parse(fs.readFileSync(markerPath, "utf8")); } catch (_) {}
   const hasEntrypoint = fs.existsSync(path.join(ROOT, "index.js")) && fs.existsSync(path.join(ROOT, "package.json"));
   if (hasEntrypoint && marker && marker.repository === source.fullName && marker.branch === source.branch && marker.commit === source.sha) {
-    log("SOURCE", "Source wrapper sudah pada commit " + source.sha.slice(0, 12) + "; download dilewati.");
+    log("SOURCE", "Kode wrapper sudah berada pada commit " + source.sha.slice(0, 12) + "; download dilewati.");
     return;
   }
 
@@ -335,7 +335,7 @@ async function updateRepository(git, source) {
       const archiveUrl = "https://api.github.com/repos/" + source.fullName + "/tarball/" + encodeURIComponent(source.sha);
       const archive = await githubFetch(archiveUrl, git.token, "buffer");
       const count = extractTarGz(archive, staging);
-      log("SOURCE", "GitHub Archive berhasil diekstrak (" + count + " file).");
+      log("SOURCE", "Arsip GitHub berhasil diekstrak (" + count + " file).");
     }
 
     const roots = fs.readdirSync(staging, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== ".git");
@@ -354,7 +354,7 @@ async function updateRepository(git, source) {
       updatedAt: new Date().toISOString()
     };
     fs.writeFileSync(markerPath, JSON.stringify(nextMarker, null, 2) + "\n", { mode: 0o600 });
-    log("SOURCE", "Source berhasil dipasang menggunakan " + method + " (commit " + source.sha.slice(0, 12) + ").");
+    log("SOURCE", "Kode berhasil dipasang menggunakan " + method + " (commit " + source.sha.slice(0, 12) + ").");
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
@@ -363,7 +363,7 @@ async function updateRepository(git, source) {
 function launchApplication() {
   const entry = path.join(ROOT, "index.js");
   if (!fs.existsSync(entry)) throw new Error("index.js tidak ada. Loader belum dapat memasang source wrapper.");
-  log("START", "Menjalankan bootstrap OpenClaw melalui " + entry + ".");
+  log("START", "Menjalankan OpenClaw melalui " + entry + ".");
   const child = spawn(process.execPath, [entry], {
     cwd: ROOT,
     env: process.env,
@@ -403,7 +403,7 @@ async function main() {
 
 if (require.main === module) {
   main().catch((error) => {
-    log("FATAL", error.message || String(error));
+    log("GAGAL", error.message || String(error));
     process.exitCode = 1;
   });
 }
