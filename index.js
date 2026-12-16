@@ -468,15 +468,32 @@ async function updateExternalBackupSchedule(runtime, externalStorage, env) {
       "--keep-monthly", String(cfg.keepMonthly)
     ];
     try {
+      let previous = {};
+      try { previous = JSON.parse(fs.readFileSync(externalStorage.scheduleMarkerPath, "utf8")); } catch (_) {}
       await runOpenClawCli(runtime, args, env);
-      atomicWrite(externalStorage.scheduleMarkerPath, JSON.stringify({
+
+      const scheduleState = {
         enabled: true,
         interval: cfg.backupInterval,
-        updatedAt: new Date().toISOString()
-      }, null, 2) + "\n", 0o600);
+        updatedAt: new Date().toISOString(),
+        firstBackupAt: previous.firstBackupAt || null
+      };
+      atomicWrite(externalStorage.scheduleMarkerPath, JSON.stringify(scheduleState, null, 2) + "\n", 0o600);
       log("CADANGAN", "Jadwal cadangan eksternal aktif setiap " + cfg.backupInterval + ".");
+
+      if (!scheduleState.firstBackupAt) {
+        log("CADANGAN", "Membuat cadangan awal agar data tidak perlu menunggu jadwal berikutnya...");
+        try {
+          await runOpenClawCli(runtime, ["backup", "create", "--to", "offsite"], env);
+          scheduleState.firstBackupAt = new Date().toISOString();
+          atomicWrite(externalStorage.scheduleMarkerPath, JSON.stringify(scheduleState, null, 2) + "\n", 0o600);
+          log("CADANGAN", "Cadangan awal berhasil dibuat dan dikirim ke Cloudflare R2.");
+        } catch (backupError) {
+          log("PERINGATAN", "Cadangan awal belum berhasil dibuat. Jadwal tetap aktif dan proses akan mencoba lagi pada Start berikutnya. Detail: " + backupError.message);
+        }
+      }
     } catch (error) {
-      log("PERINGATAN", "Jadwal cadangan belum berhasil diperbarui. Gateway tetap berjalan; periksa koneksi R2 dan log di atas. Detail: " + error.message);
+      log("PERINGATAN", "Jadwal cadangan belum berhasil diperbarui. Gateway tetap berjalan; periksa koneksi R2 dan pesan sebelumnya di Console. Detail: " + error.message);
     }
     return;
   }
