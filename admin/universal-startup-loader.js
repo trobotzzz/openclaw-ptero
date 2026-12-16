@@ -119,10 +119,10 @@ function extractTarGz(archive, destination) {
       longName = "";
       const parts = entryPath.split("/");
       if (parts.length > 1) entryPath = parts.slice(1).join("/");
-      const relative = safeArchivePath(entryPath);
-      if (!relative) {
-        if (entryPath) throw new Error("Archive ditolak: path tidak aman.");
-      } else {
+      // GitHub tarballs wrap files in one generated top-level directory; skip that directory record.
+      if (entryPath) {
+        const relative = safeArchivePath(entryPath);
+        if (!relative) throw new Error("Archive ditolak: path tidak aman.");
         const target = safeTarget(destination, relative);
         if (type === "5") {
           fs.mkdirSync(target, { recursive: true, mode: 0o700 });
