@@ -1,16 +1,14 @@
 {
   "name": "openclaw-ptero",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "OpenClaw Gateway launcher for Pterodactyl",
+  "description": "Bootstrap-compatible OpenClaw Gateway deployment for Pterodactyl",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=24.16.0 <25 || >=26.1.0"
-  },
-  "dependencies": {
-    "openclaw": "latest"
   }
 }
