@@ -54,13 +54,13 @@ function parseGithubRepository(input) {
   const value = String(input || "").trim();
   if (/^git@github\.com:/i.test(value)) {
     const match = value.match(/^git@github\.com:([^/]+\/[^/]+?)(?:\.git)?$/i);
-    if (!match) throw new Error("Format GitHub repository tidak valid.");
+    if (!match) throw new Error("Format alamat repository GitHub tidak valid.");
     return match[1].replace(/\.git$/i, "");
   }
   try {
     url = new URL(value);
   } catch (_) {
-    throw new Error("Git Repo Address harus berupa URL repository GitHub.");
+    throw new Error("Git Repo Address harus berupa alamat URL repository GitHub.");
   }
   if (url.hostname.toLowerCase() !== "github.com" || url.username || url.password || url.search || url.hash) {
     throw new Error("Loader hanya menerima URL repository GitHub tanpa username/password/token di URL.");
@@ -69,7 +69,7 @@ function parseGithubRepository(input) {
   if (parts.length !== 2) throw new Error("URL harus berbentuk https://github.com/owner/repository.");
   parts[1] = parts[1].replace(/\.git$/i, "");
   if (!/^[A-Za-z0-9_.-]+$/.test(parts[0]) || !/^[A-Za-z0-9_.-]+$/.test(parts[1])) {
-    throw new Error("Nama owner/repository GitHub tidak valid.");
+    throw new Error("Nama pemilik atau repository GitHub tidak valid.");
   }
   return parts.join("/");
 }
@@ -91,14 +91,14 @@ function parseOctal(buffer, start, length) {
   const value = fieldString(buffer, start, length);
   if (!value) return 0;
   const parsed = Number.parseInt(value, 8);
-  if (!Number.isFinite(parsed) || parsed < 0) throw new Error("Header TAR berisi ukuran/mode yang tidak valid.");
+  if (!Number.isFinite(parsed) || parsed < 0) throw new Error("Header arsip TAR berisi ukuran atau mode yang tidak valid.");
   return parsed;
 }
 
 function safeTarget(root, relative) {
   const target = path.resolve(root, ...relative.split("/"));
   const prefix = path.resolve(root) + path.sep;
-  if (!target.startsWith(prefix)) throw new Error("Path TAR keluar dari direktori staging.");
+  if (!target.startsWith(prefix)) throw new Error("Lokasi file dalam arsip TAR keluar dari direktori penyiapan sementara.");
   return target;
 }
 
@@ -120,7 +120,7 @@ function extractTarGz(archive, destination) {
     const size = parseOctal(header, 124, 12);
     const mode = parseOctal(header, 100, 8) & 0o777;
     offset += 512;
-    if (offset + size > tar.length) throw new Error("Archive TAR terpotong atau ukurannya tidak valid.");
+    if (offset + size > tar.length) throw new Error("Arsip TAR terpotong atau ukurannya tidak valid.");
     const data = tar.subarray(offset, offset + size);
 
     if (type === "x" || type === "g") {
@@ -134,14 +134,14 @@ function extractTarGz(archive, destination) {
       paxPath = "";
       longName = "";
       if (entryPath.startsWith("/") || /^[A-Za-z]:/.test(entryPath) || entryPath.includes("\0")) {
-        throw new Error("Archive ditolak: absolute path tidak diizinkan.");
+        throw new Error("Arsip ditolak: jalur absolut tidak diizinkan.");
       }
       const parts = entryPath.split("/");
       if (parts.length > 1) entryPath = parts.slice(1).join("/");
       // GitHub tarballs wrap files in one generated top-level directory; skip that directory record.
       if (entryPath) {
         const relative = safeArchivePath(entryPath);
-        if (!relative) throw new Error("Archive ditolak: path tidak aman.");
+        if (!relative) throw new Error("Arsip ditolak: jalur file tidak aman.");
         const target = safeTarget(destination, relative);
         if (type === "5") {
           fs.mkdirSync(target, { recursive: true, mode: 0o700 });
@@ -149,14 +149,14 @@ function extractTarGz(archive, destination) {
           fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
           fs.writeFileSync(target, data, { mode: mode || 0o600 });
           entries += 1;
-          if (entries > 25000) throw new Error("Archive berisi terlalu banyak file; batas 25.000 file.");
+          if (entries > 25000) throw new Error("Arsip berisi terlalu banyak file. Batasnya 25.000 file.");
         }
         // Symlink, hardlink, device, and other special TAR entries are intentionally skipped.
       }
     }
     offset += Math.ceil(size / 512) * 512;
   }
-  if (!entries) throw new Error("Archive tidak berisi file biasa yang dapat diekstrak.");
+  if (!entries) throw new Error("Arsip tidak berisi file biasa yang dapat diekstrak.");
   return entries;
 }
 
@@ -207,7 +207,7 @@ function deployExtractedTree(source, destination) {
   try {
     walk(source, "");
     if (!fs.existsSync(path.join(destination, "package.json")) || !fs.existsSync(path.join(destination, "index.js"))) {
-      throw new Error("Repository tidak memiliki package.json dan index.js di root.");
+      throw new Error("Repository tidak memiliki package.json dan index.js di direktori utama.");
     }
   } catch (error) {
     for (const file of created.reverse()) fs.rmSync(file, { force: true });
@@ -239,10 +239,10 @@ async function githubFetch(url, token, expect = "json") {
     throw error;
   }
   const length = Number(response.headers.get("content-length") || 0);
-  if (length > MAX_DOWNLOAD_BYTES) throw new Error("Repository archive melebihi batas 128 MiB.");
+  if (length > MAX_DOWNLOAD_BYTES) throw new Error("Arsip repository melebihi batas 128 MiB.");
   if (expect === "json") return response.json();
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_DOWNLOAD_BYTES) throw new Error("Repository archive melebihi batas 128 MiB.");
+  if (bytes.length > MAX_DOWNLOAD_BYTES) throw new Error("Arsip repository melebihi batas 128 MiB.");
   return bytes;
 }
 
@@ -255,17 +255,17 @@ async function resolveSource(git) {
   if (git.token) headers.Authorization = "Bearer " + git.token;
   const repository = await githubFetch("https://api.github.com/repos/" + fullName, git.token, "json");
   const branch = git.branch || repository.default_branch;
-  if (!branch) throw new Error("GitHub tidak mengembalikan default branch; isi Install Branch.");
+  if (!branch) throw new Error("GitHub tidak memberikan cabang bawaan. Isi Install Branch secara manual.");
   const commit = await githubFetch("https://api.github.com/repos/" + fullName + "/commits/" + encodeURIComponent(branch), git.token, "json");
-  if (!commit.sha) throw new Error("GitHub tidak mengembalikan commit SHA untuk branch " + branch + ".");
+  if (!commit.sha) throw new Error("GitHub tidak memberikan ID commit untuk cabang " + branch + ".");
   return { fullName, branch, sha: commit.sha };
 }
 
 async function runGitClone(git, source, destination) {
   const gitPath = findExecutable("git");
-  if (!gitPath) throw new Error("Git tidak ditemukan; gunakan fallback GitHub Archive.");
+  if (!gitPath) throw new Error("Git tidak ditemukan. Loader akan menggunakan arsip GitHub.");
   const askpassShell = findExecutable("sh");
-  if (git.token && !askpassShell) throw new Error("Token repository privat memerlukan shell untuk Git askpass; gunakan fallback GitHub Archive via API.");
+  if (git.token && !askpassShell) throw new Error("Token repository privat memerlukan shell untuk Git askpass. Gunakan arsip GitHub melalui API.");
   const args = ["clone", "--depth=1", "--no-tags", "--single-branch", "--branch", source.branch, "--", "https://github.com/" + source.fullName + ".git", destination];
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
   let askpassPath = "";
@@ -278,7 +278,7 @@ async function runGitClone(git, source, destination) {
     env.PTERODACTYL_GITHUB_TOKEN = git.token;
   }
   try {
-    log("SOURCE", "Git verfügbar; starte shallow clone von " + source.fullName + "@" + source.branch + " (token tidak dimasukkan ke URL/argv).");
+    log("SUMBER", "Git tersedia. Memulai clone dangkal dari " + source.fullName + "@" + source.branch + " (token tidak dimasukkan ke URL atau argumen perintah).");
     await new Promise((resolve, reject) => {
       const child = spawn(gitPath, args, {
         cwd: os.tmpdir(),
@@ -315,7 +315,7 @@ async function updateRepository(git, source) {
   try { marker = JSON.parse(fs.readFileSync(markerPath, "utf8")); } catch (_) {}
   const hasEntrypoint = fs.existsSync(path.join(ROOT, "index.js")) && fs.existsSync(path.join(ROOT, "package.json"));
   if (hasEntrypoint && marker && marker.repository === source.fullName && marker.branch === source.branch && marker.commit === source.sha) {
-    log("SOURCE", "Kode wrapper sudah berada pada commit " + source.sha.slice(0, 12) + "; download dilewati.");
+    log("SUMBER", "Kode wrapper sudah berada pada commit " + source.sha.slice(0, 12) + ". Pengunduhan dilewati.");
     return;
   }
 
@@ -328,14 +328,14 @@ async function updateRepository(git, source) {
     try {
       await runGitClone(git, source, staging);
     } catch (gitError) {
-      log("PERINGATAN", "Git clone tidak berhasil; beralih ke GitHub Archive: " + gitError.message);
+      log("PERINGATAN", "Clone Git tidak berhasil. Beralih ke arsip GitHub: " + gitError.message);
       fs.rmSync(staging, { recursive: true, force: true });
       fs.mkdirSync(staging, { recursive: true });
       method = "archive";
       const archiveUrl = "https://api.github.com/repos/" + source.fullName + "/tarball/" + encodeURIComponent(source.sha);
       const archive = await githubFetch(archiveUrl, git.token, "buffer");
       const count = extractTarGz(archive, staging);
-      log("SOURCE", "Arsip GitHub berhasil diekstrak (" + count + " file).");
+      log("SUMBER", "Arsip GitHub berhasil diekstrak (" + count + " file).");
     }
 
     const roots = fs.readdirSync(staging, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== ".git");
@@ -344,7 +344,7 @@ async function updateRepository(git, source) {
       throw new Error("Repository tidak memiliki index.js dan package.json di root. Checkout dibatalkan.");
     }
     const pkg = JSON.parse(fs.readFileSync(path.join(sourceRoot, "package.json"), "utf8"));
-    if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) throw new Error("Root package.json repository tidak valid.");
+    if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) throw new Error("package.json utama dalam repository tidak valid.");
     deployExtractedTree(sourceRoot, ROOT);
     const nextMarker = {
       repository: source.fullName,
@@ -354,7 +354,7 @@ async function updateRepository(git, source) {
       updatedAt: new Date().toISOString()
     };
     fs.writeFileSync(markerPath, JSON.stringify(nextMarker, null, 2) + "\n", { mode: 0o600 });
-    log("SOURCE", "Kode berhasil dipasang menggunakan " + method + " (commit " + source.sha.slice(0, 12) + ").");
+    log("SUMBER", "Kode berhasil dipasang menggunakan " + method + " (commit " + source.sha.slice(0, 12) + ").");
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
@@ -362,7 +362,7 @@ async function updateRepository(git, source) {
 
 function launchApplication() {
   const entry = path.join(ROOT, "index.js");
-  if (!fs.existsSync(entry)) throw new Error("index.js tidak ada. Loader belum dapat memasang source wrapper.");
+  if (!fs.existsSync(entry)) throw new Error("index.js tidak ditemukan. Loader belum dapat memasang kode wrapper.");
   log("MULAI", "Menjalankan OpenClaw melalui " + entry + ".");
   const child = spawn(process.execPath, [entry], {
     cwd: ROOT,
@@ -377,18 +377,18 @@ function launchApplication() {
     });
   }
   child.on("error", (error) => {
-    log("GAGAL", "Tidak dapat menjalankan launcher: " + error.message);
+    log("GAGAL", "Launcher tidak dapat dijalankan: " + error.message);
     process.exitCode = 1;
   });
   child.on("exit", (code, signal) => {
     if (stopping) process.exit(0);
-    if (signal) log("ERROR", "Launcher berhenti karena " + signal + ".");
+    if (signal) log("GAGAL", "Launcher berhenti karena sinyal " + signal + ".");
     process.exit(code === 0 ? 0 : (code || 1));
   });
 }
 
 async function main() {
-  if (!globalThis.fetch) throw new Error("Node.js ini tidak menyediakan fetch bawaan. Gunakan Node.js 22+ untuk Startup Loader.");
+  if (!globalThis.fetch) throw new Error("Node.js ini tidak menyediakan fitur fetch bawaan. Gunakan Node.js 22 atau lebih baru untuk menjalankan Loader Awal.");
   const git = gitEnvironment();
   const source = await resolveSource(git);
   try {
@@ -396,7 +396,7 @@ async function main() {
   } catch (error) {
     const hasLocalSource = fs.existsSync(path.join(ROOT, "index.js")) && fs.existsSync(path.join(ROOT, "package.json"));
     if (!hasLocalSource || (error.httpStatus && error.httpStatus < 500)) throw error;
-    log("WARNING", "GitHub sementara tidak dapat dijangkau; memakai source lokal yang sudah tersedia. Detail: " + error.message);
+    log("PERINGATAN", "GitHub sementara tidak dapat dijangkau. Kode lokal yang sudah tersedia akan digunakan. Keterangan: " + error.message);
   }
   launchApplication();
 }
