@@ -1,0 +1,335 @@
+#!/usr/bin/env node
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const zlib = require("node:zlib");
+const { spawn } = require("node:child_process");
+
+const ROOT = process.env.SERVER_DIR || process.cwd();
+const DEFAULT_REPOSITORY = "https://github.com/trobotzzz/openclaw-ptero";
+const MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024;
+const MAX_TAR_BYTES = 512 * 1024 * 1024;
+
+function log(stage, message) {
+  process.stdout.write("[Pterodactyl Startup Loader][" + stage + "] " + message + "\n");
+}
+
+function envValue(env, keys) {
+  for (const key of keys) {
+    const value = env[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+function gitEnvironment(env = process.env) {
+  return {
+    repository: envValue(env, ["GIT_REPO_ADDRESS", "GIT_ADDRESS"]) || DEFAULT_REPOSITORY,
+    branch: envValue(env, ["INSTALL_BRANCH", "BRANCH"]),
+    username: envValue(env, ["GIT_USERNAME", "USERNAME"]),
+    token: envValue(env, ["GIT_ACCESS_TOKEN", "ACCESS_TOKEN"])
+  };
+}
+
+function parseGithubRepository(input) {
+  let url;
+  const value = String(input || "").trim();
+  if (/^git@github\.com:/i.test(value)) {
+    const match = value.match(/^git@github\.com:([^/]+\/[^/]+?)(?:\.git)?$/i);
+    if (!match) throw new Error("Format GitHub repository tidak valid.");
+    return match[1].replace(/\.git$/i, "");
+  }
+  try {
+    url = new URL(value);
+  } catch (_) {
+    throw new Error("Git Repo Address harus berupa URL repository GitHub.");
+  }
+  if (url.hostname.toLowerCase() !== "github.com" || url.username || url.password || url.search || url.hash) {
+    throw new Error("Loader hanya menerima URL repository GitHub tanpa username/password/token di URL.");
+  }
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (parts.length !== 2) throw new Error("URL harus berbentuk https://github.com/owner/repository.");
+  parts[1] = parts[1].replace(/\.git$/i, "");
+  if (!/^[A-Za-z0-9_.-]+$/.test(parts[0]) || !/^[A-Za-z0-9_.-]+$/.test(parts[1])) {
+    throw new Error("Nama owner/repository GitHub tidak valid.");
+  }
+  return parts.join("/");
+}
+
+function safeArchivePath(input) {
+  const value = String(input || "").replace(/\\/g, "/");
+  if (!value || value.includes("\0") || value.startsWith("/") || /^[A-Za-z]:/.test(value)) return null;
+  const normalized = path.posix.normalize(value);
+  if (normalized === "." || normalized === ".." || normalized.startsWith("../")) return null;
+  if (normalized.split("/").some((part) => part === ".." || part === "")) return null;
+  return normalized;
+}
+
+function fieldString(buffer, start, length) {
+  return buffer.subarray(start, start + length).toString("utf8").replace(/\0.*$/, "").trim();
+}
+
+function parseOctal(buffer, start, length) {
+  const value = fieldString(buffer, start, length);
+  if (!value) return 0;
+  const parsed = Number.parseInt(value, 8);
+  if (!Number.isFinite(parsed) || parsed < 0) throw new Error("Header TAR berisi ukuran/mode yang tidak valid.");
+  return parsed;
+}
+
+function safeTarget(root, relative) {
+  const target = path.resolve(root, ...relative.split("/"));
+  const prefix = path.resolve(root) + path.sep;
+  if (!target.startsWith(prefix)) throw new Error("Path TAR keluar dari direktori staging.");
+  return target;
+}
+
+function extractTarGz(archive, destination) {
+  const tar = zlib.gunzipSync(archive, { maxOutputLength: MAX_TAR_BYTES });
+  fs.mkdirSync(destination, { recursive: true });
+  let offset = 0;
+  let longName = "";
+  let paxPath = "";
+  let entries = 0;
+
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const name = fieldString(header, 0, 100);
+    const prefix = fieldString(header, 345, 155);
+    const headerPath = prefix ? prefix + "/" + name : name;
+    const type = String.fromCharCode(header[156] || 48);
+    const size = parseOctal(header, 124, 12);
+    const mode = parseOctal(header, 100, 8) & 0o777;
+    offset += 512;
+    if (offset + size > tar.length) throw new Error("Archive TAR terpotong atau ukurannya tidak valid.");
+    const data = tar.subarray(offset, offset + size);
+
+    if (type === "x" || type === "g") {
+      const pax = data.toString("utf8");
+      const match = pax.match(/(?:^|\n)\d+ path=([^\n]+)/);
+      if (match) paxPath = match[1];
+    } else if (type === "L") {
+      longName = data.toString("utf8").replace(/\0.*$/, "");
+    } else {
+      let entryPath = paxPath || longName || headerPath;
+      paxPath = "";
+      longName = "";
+      const parts = entryPath.split("/");
+      if (parts.length > 1) entryPath = parts.slice(1).join("/");
+      const relative = safeArchivePath(entryPath);
+      if (!relative) {
+        if (entryPath) throw new Error("Archive ditolak: path tidak aman.");
+      } else {
+        const target = safeTarget(destination, relative);
+        if (type === "5") {
+          fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+        } else if (type === "0" || type === "\0" || type === "7") {
+          fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+          fs.writeFileSync(target, data, { mode: mode || 0o600 });
+          entries += 1;
+          if (entries > 25000) throw new Error("Archive berisi terlalu banyak file; batas 25.000 file.");
+        }
+        // Symlink, hardlink, device, and other special TAR entries are intentionally skipped.
+      }
+    }
+    offset += Math.ceil(size / 512) * 512;
+  }
+  if (!entries) throw new Error("Archive tidak berisi file biasa yang dapat diekstrak.");
+  return entries;
+}
+
+function preserveLocalFile(relative, target) {
+  if (relative === "openclaw-ptero.json") return fs.existsSync(target);
+  if (relative === ".pterodactyl-source.json") return false;
+  if (relative === "ssl/origin-cert.pem" || relative === "ssl/origin-key.pem") return fs.existsSync(target);
+  if (relative.startsWith(".openclaw-data/") || relative === ".openclaw-data") return true;
+  if (relative.startsWith(".openclaw-runtime/") || relative === ".openclaw-runtime") return true;
+  return false;
+}
+
+function deployExtractedTree(source, destination) {
+  const backupRoot = path.join(os.tmpdir(), "openclaw-loader-backup-" + process.pid);
+  const touched = [];
+  const created = [];
+  fs.rmSync(backupRoot, { recursive: true, force: true });
+  fs.mkdirSync(backupRoot, { recursive: true });
+  function walk(from, relative) {
+    const entries = fs.readdirSync(from, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const rel = relative ? relative + "/" + entry.name : entry.name;
+      if (rel === ".git" || rel.startsWith(".git/") || rel === "node_modules" || rel.startsWith("node_modules/")) continue;
+      const src = path.join(from, entry.name);
+      const dest = path.join(destination, ...rel.split("/"));
+      if (entry.isDirectory()) {
+        if (rel === ".openclaw-data" || rel === ".openclaw-runtime") continue;
+        fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+        walk(src, rel);
+      } else if (entry.isFile()) {
+        if (preserveLocalFile(rel, dest)) continue;
+        fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
+        if (fs.existsSync(dest)) {
+          const backup = path.join(backupRoot, ...rel.split("/"));
+          fs.mkdirSync(path.dirname(backup), { recursive: true });
+          fs.copyFileSync(dest, backup);
+          touched.push({ dest, backup });
+        } else {
+          created.push(dest);
+        }
+        const temp = dest + ".loader-tmp-" + process.pid;
+        fs.copyFileSync(src, temp);
+        fs.renameSync(temp, dest);
+      }
+    }
+  }
+  try {
+    walk(source, "");
+    if (!fs.existsSync(path.join(destination, "package.json")) || !fs.existsSync(path.join(destination, "index.js"))) {
+      throw new Error("Repository tidak memiliki package.json dan index.js di root.");
+    }
+  } catch (error) {
+    for (const file of created.reverse()) fs.rmSync(file, { force: true });
+    for (const item of touched.reverse()) {
+      fs.mkdirSync(path.dirname(item.dest), { recursive: true });
+      fs.copyFileSync(item.backup, item.dest);
+    }
+    throw error;
+  } finally {
+    fs.rmSync(backupRoot, { recursive: true, force: true });
+  }
+}
+
+async function githubFetch(url, token, expect = "json") {
+  const headers = {
+    "User-Agent": "openclaw-pterodactyl-startup-loader",
+    "Accept": expect === "json" ? "application/vnd.github+json" : "application/vnd.github+json"
+  };
+  if (token) headers.Authorization = "Bearer " + token;
+  const response = await fetch(url, {
+    method: "GET",
+    headers,
+    redirect: "follow",
+    signal: AbortSignal.timeout(45000)
+  });
+  if (!response.ok) {
+    const error = new Error("GitHub request gagal (HTTP " + response.status + "). Periksa repository, branch, koneksi, atau token.");
+    error.httpStatus = response.status;
+    throw error;
+  }
+  const length = Number(response.headers.get("content-length") || 0);
+  if (length > MAX_DOWNLOAD_BYTES) throw new Error("Repository archive melebihi batas 128 MiB.");
+  if (expect === "json") return response.json();
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > MAX_DOWNLOAD_BYTES) throw new Error("Repository archive melebihi batas 128 MiB.");
+  return bytes;
+}
+
+async function resolveSource(git) {
+  const fullName = parseGithubRepository(git.repository);
+  const headers = {
+    "User-Agent": "openclaw-pterodactyl-startup-loader",
+    "Accept": "application/vnd.github+json"
+  };
+  if (git.token) headers.Authorization = "Bearer " + git.token;
+  const repository = await githubFetch("https://api.github.com/repos/" + fullName, git.token, "json");
+  const branch = git.branch || repository.default_branch;
+  if (!branch) throw new Error("GitHub tidak mengembalikan default branch; isi Install Branch.");
+  const commit = await githubFetch("https://api.github.com/repos/" + fullName + "/commits/" + encodeURIComponent(branch), git.token, "json");
+  if (!commit.sha) throw new Error("GitHub tidak mengembalikan commit SHA untuk branch " + branch + ".");
+  return { fullName, branch, sha: commit.sha };
+}
+
+async function updateRepository(git, source) {
+  const markerPath = path.join(ROOT, ".pterodactyl-source.json");
+  let marker = null;
+  try { marker = JSON.parse(fs.readFileSync(markerPath, "utf8")); } catch (_) {}
+  const hasEntrypoint = fs.existsSync(path.join(ROOT, "index.js")) && fs.existsSync(path.join(ROOT, "package.json"));
+  if (hasEntrypoint && marker && marker.repository === source.fullName && marker.branch === source.branch && marker.commit === source.sha) {
+    log("SOURCE", "Source wrapper sudah pada commit " + source.sha.slice(0, 12) + "; download dilewati.");
+    return;
+  }
+
+  const archiveUrl = "https://api.github.com/repos/" + source.fullName + "/tarball/" + encodeURIComponent(source.sha);
+  log("SOURCE", "Mengambil " + source.fullName + " branch " + source.branch + " melalui GitHub archive (tanpa Git/curl).");
+  const archive = await githubFetch(archiveUrl, git.token, "buffer");
+  const staging = path.join(os.tmpdir(), "openclaw-source-stage-" + process.pid);
+  fs.rmSync(staging, { recursive: true, force: true });
+  fs.mkdirSync(staging, { recursive: true });
+  try {
+    const count = extractTarGz(archive, staging);
+    const roots = fs.readdirSync(staging, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+    const sourceRoot = roots.length === 1 ? path.join(staging, roots[0].name) : staging;
+    if (!fs.existsSync(path.join(sourceRoot, "index.js")) || !fs.existsSync(path.join(sourceRoot, "package.json"))) {
+      throw new Error("Archive tidak berisi launcher Pterodactyl pada direktori root.");
+    }
+    deployExtractedTree(sourceRoot, ROOT);
+    const nextMarker = {
+      repository: source.fullName,
+      branch: source.branch,
+      commit: source.sha,
+      updatedAt: new Date().toISOString()
+    };
+    fs.writeFileSync(markerPath, JSON.stringify(nextMarker, null, 2) + "\n", { mode: 0o600 });
+    log("SOURCE", "Source berhasil diperbarui (" + count + " file TAR diekstrak; commit " + source.sha.slice(0, 12) + ").");
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function launchApplication() {
+  const entry = path.join(ROOT, "index.js");
+  if (!fs.existsSync(entry)) throw new Error("index.js tidak ada. Loader belum dapat memasang source wrapper.");
+  log("START", "Menjalankan bootstrap OpenClaw melalui " + entry + ".");
+  const child = spawn(process.execPath, [entry], {
+    cwd: ROOT,
+    env: process.env,
+    stdio: "inherit"
+  });
+  let stopping = false;
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, () => {
+      stopping = true;
+      if (child.exitCode === null) child.kill(signal);
+    });
+  }
+  child.on("error", (error) => {
+    log("ERROR", "Tidak dapat menjalankan launcher: " + error.message);
+    process.exitCode = 1;
+  });
+  child.on("exit", (code, signal) => {
+    if (stopping) process.exit(0);
+    if (signal) log("ERROR", "Launcher berhenti karena " + signal + ".");
+    process.exit(code === 0 ? 0 : (code || 1));
+  });
+}
+
+async function main() {
+  if (!globalThis.fetch) throw new Error("Node.js ini tidak menyediakan fetch bawaan. Gunakan Node.js 22+ untuk Startup Loader.");
+  const git = gitEnvironment();
+  const source = await resolveSource(git);
+  try {
+    await updateRepository(git, source);
+  } catch (error) {
+    const hasLocalSource = fs.existsSync(path.join(ROOT, "index.js")) && fs.existsSync(path.join(ROOT, "package.json"));
+    if (!hasLocalSource || (error.httpStatus && error.httpStatus < 500)) throw error;
+    log("WARNING", "GitHub sementara tidak dapat dijangkau; memakai source lokal yang sudah tersedia. Detail: " + error.message);
+  }
+  launchApplication();
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    log("FATAL", error.message || String(error));
+    process.exitCode = 1;
+  });
+}
+
+module.exports = {
+  parseGithubRepository,
+  safeArchivePath,
+  extractTarGz,
+  gitEnvironment
+};
