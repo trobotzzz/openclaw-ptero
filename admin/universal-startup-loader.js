@@ -33,6 +33,22 @@ function gitEnvironment(env = process.env) {
   };
 }
 
+function findExecutable(name) {
+  const searchPath = process.env.PATH || "";
+  const suffixes = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+  for (const directory of searchPath.split(path.delimiter)) {
+    if (!directory) continue;
+    for (const suffix of suffixes) {
+      const candidate = path.join(directory, name + suffix);
+      try {
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return candidate;
+      } catch (_) {}
+    }
+  }
+  return null;
+}
+
 function parseGithubRepository(input) {
   let url;
   const value = String(input || "").trim();
