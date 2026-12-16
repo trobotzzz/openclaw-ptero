@@ -118,7 +118,7 @@ function ensureRootManifest() {
   if (fs.existsSync(manifest)) return;
   const compatibilityManifest = {
     name: "openclaw-ptero",
-    version: "1.1.0",
+    version: "1.2.0",
     private: true,
     description: "Bootstrap-compatible OpenClaw Gateway deployment for Pterodactyl",
     main: "index.js",
@@ -145,7 +145,7 @@ function readControlFile() {
   if (!/^[0-9A-Za-z._-]+$/.test(String(config.openclawVersion))) fail("openclawVersion tidak valid di openclaw-ptero.json.");
   const url = new URL(String(config.publicUrl));
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
-    fail("publicUrl harus berupa origin HTTPS, contoh https://router.zesya.my.id (tanpa path).");
+    fail("publicUrl harus berupa origin HTTPS, contoh https://domain-anda.example (tanpa path).");
   }
   const domain = String(config.domain || url.hostname).toLowerCase();
   if (domain !== url.hostname.toLowerCase()) fail("domain dan hostname pada publicUrl harus sama.");
@@ -178,7 +178,7 @@ function validateTls(certFile, keyFile, domain) {
   const key = crypto.createPrivateKey(keyPem);
   const certPublic = certificate.publicKey.export({ type: "spki", format: "der" });
   const keyPublic = crypto.createPublicKey(key).export({ type: "spki", format: "der" });
-  if (certPublic.length !== keyPublic.length || !crypto.timingSafeEqual(certPublic, keyPublic)) fail("Certificate dan private key tidak cocok.");
+  if (certPublic.length !== keyPublic.length || !crypto.timingSafeEqual(certPublic, keyPublic)) fail("Sertifikat dan private key tidak cocok.");
   if (!certificate.checkHost(domain)) fail("Sertifikat tidak mencakup domain " + domain + ".");
   const now = Date.now();
   if (now < Date.parse(certificate.validFrom)) fail("Sertifikat belum berlaku.");
@@ -221,7 +221,7 @@ function runtimePath(config) {
     canWrite(path.dirname(temporary));
     return temporary;
   } catch (_) {
-    log("WARNING", "Direktori sementara tidak dapat ditulis; runtime memakai fallback .openclaw-runtime di direktori server.");
+    log("PERINGATAN", "Direktori sementara tidak dapat ditulis. Runtime memakai lokasi cadangan .openclaw-runtime di direktori server.");
     return path.join(ROOT, ".openclaw-runtime");
   }
 }
@@ -321,7 +321,7 @@ function saveGatewayConfig(stateDir, config, port, externalStorage) {
     } catch (error) {
       const backup = configPath + ".invalid-" + Date.now() + ".bak";
       fs.copyFileSync(configPath, backup);
-      fail("Konfigurasi OpenClaw tidak valid JSON. Backup disimpan di " + backup + ". Perbaiki konfigurasi sebelum lanjut: " + error.message);
+      fail("Konfigurasi OpenClaw bukan JSON yang valid. Salinan pengaman disimpan di " + backup + ". Perbaiki file tersebut sebelum melanjutkan: " + error.message);
     }
   }
   if (!gatewayToken && fs.existsSync(tokenPath)) gatewayToken = fs.readFileSync(tokenPath, "utf8").trim();
@@ -523,11 +523,11 @@ function createHttpsProxy(gatewayPort, externalPort, config, tlsInfo) {
       res.writeHead(proxyRes.statusCode || 502, proxyRes.statusMessage, proxyRes.headers);
       proxyRes.pipe(res);
     });
-    proxyReq.setTimeout(120000, () => proxyReq.destroy(new Error("upstream timeout")));
+    proxyReq.setTimeout(120000, () => proxyReq.destroy(new Error("waktu tunggu koneksi ke Gateway habis")));
     proxyReq.on("error", (error) => {
       if (!res.headersSent) {
         res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
-        res.end("OpenClaw Gateway upstream error: " + error.message);
+        res.end("Koneksi ke OpenClaw Gateway bermasalah: " + error.message);
       } else res.destroy(error);
     });
     req.pipe(proxyReq);
@@ -633,7 +633,7 @@ async function start() {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 
   child.once("error", (error) => {
-    log("ERROR", "Gateway tidak dapat dijalankan: " + error.message);
+    log("GAGAL", "Gateway tidak dapat dijalankan: " + error.message);
     process.exitCode = 1;
   });
   child.once("exit", (code, signal) => {
@@ -642,7 +642,7 @@ async function start() {
       process.exit(0);
       return;
     }
-    log("ERROR", "Gateway berhenti (exit=" + code + ", sinyal=" + signal + ").");
+    log("GAGAL", "Gateway berhenti (kode keluar=" + code + ", sinyal=" + signal + ").");
     process.exit(code === 0 ? 0 : (code || 1));
   });
 
@@ -680,7 +680,7 @@ async function start() {
 
 if (require.main === module) {
   start().catch((error) => {
-    log("FATAL", error.message || String(error));
+    log("GAGAL", error.message || String(error));
     process.exitCode = 1;
   });
 }
