@@ -143,7 +143,7 @@ Runtime paket OpenClaw berada di \`/tmp/openclaw-ptero-runtime\` dan dapat dipas
 
 Secara bawaan, OpenClaw menggunakan penyimpanan server Pterodactyl. Jika ingin memiliki salinan data di luar panel, isi file \`external-storage.json\` dan aktifkan Cloudflare R2.
 
-Fitur ini menggunakan perintah cadangan resmi OpenClaw. Isi cadangan dienkripsi sebelum dikirim ke bucket R2, dan jadwal cadangan dikelola oleh Gateway.
+Fitur ini menggunakan perintah cadangan resmi OpenClaw. Isi cadangan dienkripsi sebelum dikirim ke bucket R2. Setelah pemeriksaan R2 berhasil, launcher mencoba membuat cadangan awal satu kali dan selanjutnya jadwal cadangan dikelola oleh Gateway.
 
 **Batasan penting:** R2 menjadi lokasi cadangan/pemulihan, bukan disk aktif pengganti panel. Database SQLite dan data yang sedang digunakan tetap berada di penyimpanan lokal server. OpenClaw menyarankan database SQLite tetap di filesystem lokal karena filesystem jaringan dapat mengganggu koordinasi dan penguncian database.
 
