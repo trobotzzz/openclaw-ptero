@@ -120,7 +120,7 @@ function ensureRootManifest() {
     name: "openclaw-ptero",
     version: "1.2.0",
     private: true,
-    description: "Bootstrap-compatible OpenClaw Gateway deployment for Pterodactyl",
+    description: "Penerapan OpenClaw Gateway melalui Pterodactyl",
     main: "index.js",
     scripts: { start: "node index.js", test: "node --test" },
     engines: { node: ">=24.16.0 <25 || >=26.1.0" }
@@ -142,7 +142,7 @@ function readControlFile() {
     fail("openclaw-ptero.json bukan JSON yang valid: " + error.message + ". Perbaiki format file sebelum menjalankan ulang server.");
   }
   const config = { ...DEFAULTS, ...supplied };
-  if (!/^[0-9A-Za-z._-]+$/.test(String(config.openclawVersion))) fail("openclawVersion tidak valid di openclaw-ptero.json.");
+  if (!/^[0-9A-Za-z._-]+$/.test(String(config.openclawVersion))) fail("openclawVersion pada openclaw-ptero.json tidak valid.");
   const url = new URL(String(config.publicUrl));
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
     fail("publicUrl harus berupa origin HTTPS, contoh https://domain-anda.example (tanpa path).");
@@ -172,8 +172,8 @@ function validateTls(certFile, keyFile, domain) {
   const certPem = fs.readFileSync(certFile, "utf8");
   const keyPem = fs.readFileSync(keyFile, "utf8");
   if (!certPem.trim() || !keyPem.trim()) return { ready: false, reason: "Placeholder SSL masih kosong." };
-  if (!certPem.includes("-----BEGIN CERTIFICATE-----")) fail("Sertifikat tidak berformat PEM CERTIFICATE.");
-  if (!keyPem.includes("-----BEGIN") || !keyPem.includes("PRIVATE KEY-----")) fail("Private key tidak berformat PEM.");
+  if (!certPem.includes("-----BEGIN CERTIFICATE-----")) fail("Sertifikat bukan berformat PEM CERTIFICATE.");
+  if (!keyPem.includes("-----BEGIN") || !keyPem.includes("PRIVATE KEY-----")) fail("Private key bukan berformat PEM.");
   const certificate = new crypto.X509Certificate(certPem);
   const key = crypto.createPrivateKey(keyPem);
   const certPublic = certificate.publicKey.export({ type: "spki", format: "der" });
@@ -257,11 +257,11 @@ async function installOpenClaw(runtime, version, npmPath, npmVer) {
   ];
   if (npmSupportsAllowScripts(npmVer)) args.splice(args.length - 1, 0, "--allow-scripts=openclaw");
 
-  log("INSTALL", "Memasang OpenClaw " + version + " dari paket resmi npm.");
+  log("PEMASANGAN", "Memasang OpenClaw " + version + " dari paket resmi npm.");
   try {
     await run(npmPath, args, { cwd: ROOT });
     const actual = installedRuntimeVersion(staging);
-    if (!actual || actual !== version) fail("Validasi instalasi gagal: paket OpenClaw tidak ditemukan atau versinya tidak sesuai.");
+    if (!actual || actual !== version) fail("Pemeriksaan instalasi gagal: paket OpenClaw tidak ditemukan atau versinya tidak sesuai.");
     fs.rmSync(previous, { recursive: true, force: true });
     if (fs.existsSync(runtime)) fs.renameSync(runtime, previous);
     try {
@@ -376,7 +376,7 @@ function saveGatewayConfig(stateDir, config, port, externalStorage) {
     if (old !== next) {
       const backup = configPath + ".bak";
       fs.copyFileSync(configPath, backup);
-      log("CONFIG", "Backup konfigurasi sebelumnya: " + backup);
+      log("KONFIGURASI", "Backup konfigurasi sebelumnya: " + backup);
     }
   }
   atomicWrite(configPath, next, 0o600);
@@ -572,7 +572,7 @@ async function listen(server, port) {
 
 async function start() {
   ensureRootManifest();
-  log("PREFLIGHT", "Node.js " + process.version + " | platform=" + process.platform + " | arch=" + process.arch);
+  log("PEMERIKSAAN", "Node.js " + process.version + " | platform=" + process.platform + " | arch=" + process.arch);
   if (!supportedNode(process.version)) {
     fail("Versi Node " + process.version + " belum didukung. Gunakan Node.js 24.16.0+ pada jalur 24.x atau 26.1.0+ pada jalur 26.x.");
   }
@@ -617,7 +617,7 @@ async function start() {
   const shutdown = (signal) => {
     if (stopping) return;
     stopping = true;
-    log("STOP", "Menghentikan proxy HTTPS dan Gateway...");
+    log("BERHENTI", "Menghentikan proxy HTTPS dan Gateway...");
     if (proxy) {
       try { proxy.close(); } catch (_) {}
     }
@@ -657,8 +657,8 @@ async function start() {
     const tlsInfo = validateTls(certFile, keyFile, control.domain);
     if (!tlsInfo.ready) {
       log("SSL", tlsInfo.reason);
-      log("ACTION", "Isi " + certFile + " dan " + keyFile + " dengan sertifikat yang sesuai untuk " + control.domain + ", lalu Stop dan Start ulang.");
-      log("SECURITY", "Gateway hanya mendengarkan di loopback. Akses publik belum dibuka tanpa TLS.");
+      log("TINDAKAN", "Isi " + certFile + " dan " + keyFile + " dengan sertifikat yang sesuai untuk " + control.domain + ", lalu Stop dan Start ulang.");
+      log("KEAMANAN", "Gateway hanya mendengarkan di loopback. Akses publik belum dibuka tanpa TLS.");
       return;
     }
     const allocation = detectAllocationPort();
