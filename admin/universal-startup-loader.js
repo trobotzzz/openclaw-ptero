@@ -242,6 +242,54 @@ async function resolveSource(git) {
   return { fullName, branch, sha: commit.sha };
 }
 
+async function runGitClone(git, source, destination) {
+  const gitPath = findExecutable("git");
+  if (!gitPath) throw new Error("Git tidak ditemukan; gunakan fallback GitHub Archive.");
+  const askpassShell = findExecutable("sh");
+  if (git.token && !askpassShell) throw new Error("Token repository privat memerlukan shell untuk Git askpass; gunakan fallback GitHub Archive via API.");
+  const args = ["clone", "--depth=1", "--no-tags", "--single-branch", "--branch", source.branch, "--", "https://github.com/" + source.fullName + ".git", destination];
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+  let askpassPath = "";
+  if (git.token) {
+    askpassPath = path.join(os.tmpdir(), "openclaw-git-askpass-" + process.pid + ".sh");
+    fs.writeFileSync(askpassPath, "#!/bin/sh\ncase \"$1\" in\n  *sername*) printf '%s\\n' \"$PTERODACTYL_GITHUB_USERNAME\" ;;\n  *) printf '%s\\n' \"$PTERODACTYL_GITHUB_TOKEN\" ;;\nesac\n", { mode: 0o700, flag: "wx" });
+    env.GIT_ASKPASS = askpassPath;
+    env.GIT_ASKPASS_REQUIRE = "force";
+    env.PTERODACTYL_GITHUB_USERNAME = git.username || "x-access-token";
+    env.PTERODACTYL_GITHUB_TOKEN = git.token;
+  }
+  try {
+    log("SOURCE", "Git verfügbar; starte shallow clone von " + source.fullName + "@" + source.branch + " (token tidak dimasukkan ke URL/argv).");
+    await new Promise((resolve, reject) => {
+      const child = spawn(gitPath, args, {
+        cwd: os.tmpdir(),
+        env,
+        stdio: "inherit",
+        windowsHide: true
+      });
+      const timeout = setTimeout(() => {
+        child.kill("SIGTERM");
+        reject(new Error("Git clone melewati batas 120 detik."));
+      }, 120000);
+      child.once("error", (error) => {
+        clearTimeout(timeout);
+        reject(error);
+      });
+      child.once("exit", (exitCode, signal) => {
+        clearTimeout(timeout);
+        if (exitCode === 0) resolve();
+        else reject(new Error("Git clone gagal (exit=" + exitCode + ", signal=" + signal + ")."));
+      });
+    });
+    return true;
+  } finally {
+    if (askpassPath) fs.rmSync(askpassPath, { force: true });
+    // The token exists only in the child process environment; never write it to Git config or remote URLs.
+    delete env.PTERODACTYL_GITHUB_TOKEN;
+    delete env.PTERODACTYL_GITHUB_USERNAME;
+  }
+}
+
 async function updateRepository(git, source) {
   const markerPath = path.join(ROOT, ".pterodactyl-source.json");
   let marker = null;
@@ -252,28 +300,42 @@ async function updateRepository(git, source) {
     return;
   }
 
-  const archiveUrl = "https://api.github.com/repos/" + source.fullName + "/tarball/" + encodeURIComponent(source.sha);
-  log("SOURCE", "Mengambil " + source.fullName + " branch " + source.branch + " melalui GitHub archive (tanpa Git/curl).");
-  const archive = await githubFetch(archiveUrl, git.token, "buffer");
   const staging = path.join(os.tmpdir(), "openclaw-source-stage-" + process.pid);
   fs.rmSync(staging, { recursive: true, force: true });
   fs.mkdirSync(staging, { recursive: true });
+  let sourceRoot = staging;
+  let method = "git";
   try {
-    const count = extractTarGz(archive, staging);
-    const roots = fs.readdirSync(staging, { withFileTypes: true }).filter((entry) => entry.isDirectory());
-    const sourceRoot = roots.length === 1 ? path.join(staging, roots[0].name) : staging;
-    if (!fs.existsSync(path.join(sourceRoot, "index.js")) || !fs.existsSync(path.join(sourceRoot, "package.json"))) {
-      throw new Error("Archive tidak berisi launcher Pterodactyl pada direktori root.");
+    try {
+      await runGitClone(git, source, staging);
+    } catch (gitError) {
+      log("WARNING", "Git clone tidak berhasil; beralih ke GitHub Archive: " + gitError.message);
+      fs.rmSync(staging, { recursive: true, force: true });
+      fs.mkdirSync(staging, { recursive: true });
+      method = "archive";
+      const archiveUrl = "https://api.github.com/repos/" + source.fullName + "/tarball/" + encodeURIComponent(source.sha);
+      const archive = await githubFetch(archiveUrl, git.token, "buffer");
+      const count = extractTarGz(archive, staging);
+      log("SOURCE", "GitHub Archive berhasil diekstrak (" + count + " file).");
     }
+
+    const roots = fs.readdirSync(staging, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== ".git");
+    if (roots.length === 1 && !fs.existsSync(path.join(staging, "index.js"))) sourceRoot = path.join(staging, roots[0].name);
+    if (!fs.existsSync(path.join(sourceRoot, "index.js")) || !fs.existsSync(path.join(sourceRoot, "package.json"))) {
+      throw new Error("Repository tidak memiliki index.js dan package.json di root. Checkout dibatalkan.");
+    }
+    const pkg = JSON.parse(fs.readFileSync(path.join(sourceRoot, "package.json"), "utf8"));
+    if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) throw new Error("Root package.json repository tidak valid.");
     deployExtractedTree(sourceRoot, ROOT);
     const nextMarker = {
       repository: source.fullName,
       branch: source.branch,
       commit: source.sha,
+      method,
       updatedAt: new Date().toISOString()
     };
     fs.writeFileSync(markerPath, JSON.stringify(nextMarker, null, 2) + "\n", { mode: 0o600 });
-    log("SOURCE", "Source berhasil diperbarui (" + count + " file TAR diekstrak; commit " + source.sha.slice(0, 12) + ").");
+    log("SOURCE", "Source berhasil dipasang menggunakan " + method + " (commit " + source.sha.slice(0, 12) + ").");
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
