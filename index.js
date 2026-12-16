@@ -10,13 +10,14 @@ const http = require("node:http");
 const https = require("node:https");
 const net = require("node:net");
 const { spawn, spawnSync } = require("node:child_process");
+const { loadExternalStorage } = require("./external-storage.js");
 
 const ROOT = __dirname;
 const CONTROL_FILE = path.join(ROOT, "openclaw-ptero.json");
 const DEFAULTS = {
   openclawVersion: "2026.12.13",
-  domain: "router.zesya.my.id",
-  publicUrl: "https://router.zesya.my.id",
+  domain: "domain-anda.example",
+  publicUrl: "https://domain-anda.example",
   runtimeDirectory: "auto",
   stateDirectory: ".openclaw-data",
   certificateFile: "ssl/origin-cert.pem",
@@ -125,20 +126,20 @@ function ensureRootManifest() {
     engines: { node: ">=24.16.0 <25 || >=26.1.0" }
   };
   atomicWrite(manifest, JSON.stringify(compatibilityManifest, null, 2) + "\n", 0o600);
-  log("BOOTSTRAP", "Root compatibility package.json dibuat otomatis.");
+  log("BOOTSTRAP", "File package.json awal berhasil dibuat.");
 }
 
 function readControlFile() {
   if (!fs.existsSync(CONTROL_FILE)) {
     atomicWrite(CONTROL_FILE, JSON.stringify(DEFAULTS, null, 2) + "\n", 0o600);
-    log("BOOTSTRAP", "openclaw-ptero.json dibuat dengan domain awal router.zesya.my.id.");
+    log("BOOTSTRAP", "File openclaw-ptero.json dibuat. Ganti domain contoh dengan domain milikmu.");
     return { ...DEFAULTS };
   }
   let supplied;
   try {
     supplied = JSON.parse(fs.readFileSync(CONTROL_FILE, "utf8"));
   } catch (error) {
-    fail("openclaw-ptero.json bukan JSON yang valid: " + error.message + ". Perbaiki file tersebut; file tidak ditimpa.");
+    fail("openclaw-ptero.json bukan JSON yang valid: " + error.message + ". Perbaiki format file sebelum menjalankan ulang server.");
   }
   const config = { ...DEFAULTS, ...supplied };
   if (!/^[0-9A-Za-z._-]+$/.test(String(config.openclawVersion))) fail("openclawVersion tidak valid di openclaw-ptero.json.");
@@ -256,7 +257,7 @@ async function installOpenClaw(runtime, version, npmPath, npmVer) {
   ];
   if (npmSupportsAllowScripts(npmVer)) args.splice(args.length - 1, 0, "--allow-scripts=openclaw");
 
-  log("INSTALL", "Memasang OpenClaw " + version + " dari distribusi npm resmi. Git dan curl tidak diperlukan.");
+  log("INSTALL", "Memasang OpenClaw " + version + " dari paket resmi npm.");
   try {
     await run(npmPath, args, { cwd: ROOT });
     const actual = installedRuntimeVersion(staging);
@@ -270,11 +271,11 @@ async function installOpenClaw(runtime, version, npmPath, npmVer) {
       throw error;
     }
     fs.rmSync(previous, { recursive: true, force: true });
-    log("INSTALL", "OpenClaw " + actual + " terpasang dan tervalidasi.");
+    log("INSTALL", "OpenClaw " + actual + " berhasil dipasang dan diperiksa.");
   } catch (error) {
     fs.rmSync(staging, { recursive: true, force: true });
     if (installedRuntimeVersion(runtime)) {
-      log("WARNING", "Pemasangan versi baru gagal; runtime lama dipertahankan dan akan dipakai. Detail: " + error.message);
+      log("PERINGATAN", "Pemasangan versi baru gagal. Versi sebelumnya tetap digunakan. Detail: " + error.message);
       return;
     }
     throw error;
@@ -283,9 +284,9 @@ async function installOpenClaw(runtime, version, npmPath, npmVer) {
 
 async function ensureRuntime(config) {
   const npmPath = findExecutable("npm");
-  if (!npmPath) fail("npm tidak ditemukan pada PATH Egg. Bootstrap tidak dapat memasang paket OpenClaw.");
+  if (!npmPath) fail("npm tidak ditemukan pada PATH server. OpenClaw tidak dapat dipasang tanpa npm.");
   const nVer = npmVersion(npmPath);
-  if (!nVer) fail("npm ditemukan tetapi tidak dapat dijalankan.");
+  if (!nVer) fail("npm ditemukan, tetapi tidak dapat dijalankan.");
   const requested = String(config.openclawVersion);
   const runtime = runtimePath(config);
   let installed = installedRuntimeVersion(runtime);
@@ -293,7 +294,7 @@ async function ensureRuntime(config) {
     await installOpenClaw(runtime, requested, npmPath, nVer);
     installed = installedRuntimeVersion(runtime);
   }
-  if (!installed) fail("OpenClaw tidak tersedia setelah instalasi.");
+  if (!installed) fail("OpenClaw belum tersedia setelah proses pemasangan.");
   return { runtime, npmPath, npmVersion: nVer, installedVersion: installed };
 }
 
@@ -309,7 +310,7 @@ async function freeLocalPort() {
   });
 }
 
-function saveGatewayConfig(stateDir, config, port) {
+function saveGatewayConfig(stateDir, config, port, externalStorage) {
   const configPath = path.join(stateDir, "openclaw.json");
   const tokenPath = path.join(stateDir, "gateway-token.txt");
   let gatewayToken = "";
@@ -345,6 +346,30 @@ function saveGatewayConfig(stateDir, config, port) {
     enabled: true,
     allowedOrigins: [config.publicUrl]
   };
+
+  openclawConfig.storage = openclawConfig.storage || {};
+  openclawConfig.storage.locations = openclawConfig.storage.locations || {};
+  if (externalStorage && externalStorage.enabled) {
+    const location = {
+      provider: "r2",
+      settings: {
+        accountId: externalStorage.config.accountId,
+        bucket: externalStorage.config.bucket,
+        prefix: externalStorage.config.prefix || undefined,
+        accessKeyId: { source: "env", provider: "default", id: "R2_ACCESS_KEY_ID" },
+        secretAccessKey: { source: "env", provider: "default", id: "R2_SECRET_ACCESS_KEY" }
+      },
+      encryption: {
+        passphrase: { source: "env", provider: "default", id: "OPENCLAW_STORAGE_PASSPHRASE" }
+      }
+    };
+    if (externalStorage.config.jurisdiction) location.settings.jurisdiction = externalStorage.config.jurisdiction;
+    openclawConfig.storage.locations.offsite = location;
+  } else {
+    delete openclawConfig.storage.locations.offsite;
+  }
+  if (!Object.keys(openclawConfig.storage.locations).length) delete openclawConfig.storage.locations;
+  if (!Object.keys(openclawConfig.storage).length) delete openclawConfig.storage;
   const next = JSON.stringify(openclawConfig, null, 2) + "\n";
   if (fs.existsSync(configPath)) {
     const old = fs.readFileSync(configPath, "utf8");
@@ -359,7 +384,7 @@ function saveGatewayConfig(stateDir, config, port) {
   return { configPath, tokenPath, gatewayToken };
 }
 
-function gatewayEnv(runtime, stateDir, configPath) {
+function gatewayEnv(runtime, stateDir, configPath, externalStorage) {
   const env = { ...process.env };
   env.OPENCLAW_HOME = ROOT;
   env.OPENCLAW_STATE_DIR = stateDir;
@@ -367,6 +392,15 @@ function gatewayEnv(runtime, stateDir, configPath) {
   env.OPENCLAW_WORKSPACE_DIR = env.OPENCLAW_WORKSPACE_DIR || path.join(stateDir, "workspace");
   env.OPENCLAW_DISABLE_BONJOUR = "1";
   env.PATH = path.join(runtime, "node_modules", ".bin") + path.delimiter + (env.PATH || "");
+  if (externalStorage && externalStorage.enabled && externalStorage.secrets) {
+    env.R2_ACCESS_KEY_ID = externalStorage.secrets.accessKeyId;
+    env.R2_SECRET_ACCESS_KEY = externalStorage.secrets.secretAccessKey;
+    env.OPENCLAW_STORAGE_PASSPHRASE = externalStorage.secrets.encryptionPassphrase;
+  } else {
+    delete env.R2_ACCESS_KEY_ID;
+    delete env.R2_SECRET_ACCESS_KEY;
+    delete env.OPENCLAW_STORAGE_PASSPHRASE;
+  }
   return env;
 }
 
@@ -384,7 +418,78 @@ async function waitForGateway(port, child, timeoutMs = 60000) {
     if (connected) return;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  fail("Gateway tidak membuka port loopback dalam 60 detik. Periksa log OpenClaw di atas.");
+  fail("Gateway tidak membuka port loopback dalam 60 detik. Periksa pesan OpenClaw sebelumnya di Console.");
+}
+
+async function runOpenClawCli(runtime, args, env) {
+  const binary = path.join(runtime, "node_modules", "openclaw", "openclaw.mjs");
+  if (!fs.existsSync(binary)) fail("Berkas perintah OpenClaw tidak ditemukan: " + binary);
+  await run(process.execPath, [binary, ...args], { cwd: ROOT, env, stdio: "inherit" });
+}
+
+async function prepareExternalStorage(runtime, externalStorage, env) {
+  if (!externalStorage || !externalStorage.enabled) {
+    log("PENYIMPANAN", "Penyimpanan lokal Pterodactyl digunakan. Cadangan eksternal tidak diaktifkan.");
+    return;
+  }
+
+  const markerPath = externalStorage.initMarkerPath;
+  let previousFingerprint = "";
+  try {
+    const marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
+    previousFingerprint = String(marker.fingerprint || "");
+  } catch (_) {}
+
+  if (previousFingerprint !== externalStorage.fingerprint) {
+    log("PENYIMPANAN", "Menyiapkan lokasi cadangan Cloudflare R2 untuk pertama kali atau tujuan baru...");
+    await runOpenClawCli(runtime, ["storage", "init", "offsite"], env);
+    atomicWrite(markerPath, JSON.stringify({
+      fingerprint: externalStorage.fingerprint,
+      initializedAt: new Date().toISOString()
+    }, null, 2) + "\n", 0o600);
+  } else {
+    log("PENYIMPANAN", "Lokasi Cloudflare R2 sudah pernah disiapkan. Memeriksa penanda lokasi...");
+  }
+
+  log("PENYIMPANAN", "Menguji akses tulis, baca, dan hapus ke Cloudflare R2...");
+  await runOpenClawCli(runtime, ["storage", "test", "offsite"], env);
+  log("PENYIMPANAN", "Cloudflare R2 siap digunakan untuk cadangan terenkripsi.");
+}
+
+async function updateExternalBackupSchedule(runtime, externalStorage, env) {
+  if (externalStorage && externalStorage.enabled) {
+    const cfg = externalStorage.config;
+    const args = [
+      "backup", "enable",
+      "--to", "offsite",
+      "--every", cfg.backupInterval,
+      "--keep-daily", String(cfg.keepDaily),
+      "--keep-weekly", String(cfg.keepWeekly),
+      "--keep-monthly", String(cfg.keepMonthly)
+    ];
+    try {
+      await runOpenClawCli(runtime, args, env);
+      atomicWrite(externalStorage.scheduleMarkerPath, JSON.stringify({
+        enabled: true,
+        interval: cfg.backupInterval,
+        updatedAt: new Date().toISOString()
+      }, null, 2) + "\n", 0o600);
+      log("CADANGAN", "Jadwal cadangan eksternal aktif setiap " + cfg.backupInterval + ".");
+    } catch (error) {
+      log("PERINGATAN", "Jadwal cadangan belum berhasil diperbarui. Gateway tetap berjalan; periksa koneksi R2 dan log di atas. Detail: " + error.message);
+    }
+    return;
+  }
+
+  if (externalStorage && fs.existsSync(externalStorage.scheduleMarkerPath)) {
+    try {
+      await runOpenClawCli(runtime, ["backup", "disable", "--offsite"], env);
+      fs.rmSync(externalStorage.scheduleMarkerPath, { force: true });
+      log("CADANGAN", "Jadwal cadangan eksternal telah dinonaktifkan. Arsip lama di R2 tidak dihapus.");
+    } catch (error) {
+      log("PERINGATAN", "Jadwal cadangan eksternal belum dapat dinonaktifkan. Detail: " + error.message);
+    }
+  }
 }
 
 function makeProxyOptions(req, gatewayPort, externalPort) {
@@ -467,9 +572,9 @@ async function listen(server, port) {
 
 async function start() {
   ensureRootManifest();
-  log("PREFLIGHT", "Node " + process.version + " | platform=" + process.platform + " | arch=" + process.arch);
+  log("PREFLIGHT", "Node.js " + process.version + " | platform=" + process.platform + " | arch=" + process.arch);
   if (!supportedNode(process.version)) {
-    fail("Versi Node " + process.version + " tidak didukung. Gunakan Node 24.16.0+ pada jalur 24.x atau Node 26.1.0+ (versi patch keamanan terbaru disarankan).");
+    fail("Versi Node " + process.version + " belum didukung. Gunakan Node.js 24.16.0+ pada jalur 24.x atau 26.1.0+ pada jalur 26.x.");
   }
   const control = readControlFile();
   const stateDir = resolvePath(control.stateDirectory, DEFAULTS.stateDirectory);
@@ -477,25 +582,33 @@ async function start() {
   canWrite(path.dirname(stateDir));
   fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(stateDir, 0o700); } catch (_) {}
+  const externalStorage = loadExternalStorage(ROOT, stateDir);
+  if (externalStorage.enabled) {
+    log("PENYIMPANAN", "Cadangan eksternal Cloudflare R2 diaktifkan.");
+  } else {
+    log("PENYIMPANAN", "Tidak ada konfigurasi eksternal. Data aktif tetap disimpan di server Pterodactyl.");
+  }
   process.env.OPENCLAW_STATE_DIR = stateDir;
   process.env.OPENCLAW_CONFIG_PATH = path.join(stateDir, "openclaw.json");
 
   const git = findExecutable("git");
   const shell = process.env.SHELL || (process.platform === "win32" ? "cmd.exe" : "/bin/sh");
   log("PREFLIGHT", "npm=" + (findExecutable("npm") || "tidak ditemukan") + " | git=" + (git || "tidak tersedia (tidak dibutuhkan)") + " | shell=" + shell);
-  log("PREFLIGHT", "GitHub env aliases detected: " + (resolveGitVariables().repository ? "repository value tersedia pada Egg" : "tidak tersedia pada process; clone wrapper ditangani oleh Egg"));
-  log("PREFLIGHT", "State persisten: " + stateDir);
-  log("PREFLIGHT", "Runtime sementara: " + runtimePath(control));
+  log("PREFLIGHT", "Variabel GitHub: " + (resolveGitVariables().repository ? "alamat repositori terdeteksi" : "tidak terdeteksi; proses clone ditangani oleh Egg"));
+  log("PREFLIGHT", "Lokasi data persisten: " + stateDir);
+  log("PREFLIGHT", "Lokasi runtime sementara: " + runtimePath(control));
 
   const runtime = await ensureRuntime(control);
   log("PREFLIGHT", "OpenClaw " + runtime.installedVersion + " | npm " + runtime.npmVersion.major + "." + runtime.npmVersion.minor + "." + runtime.npmVersion.patch);
 
   const gatewayPort = await freeLocalPort();
-  const gatewayConfig = saveGatewayConfig(stateDir, control, gatewayPort);
+  const gatewayConfig = saveGatewayConfig(stateDir, control, gatewayPort, externalStorage);
+  const openclawEnv = gatewayEnv(runtime.runtime, stateDir, gatewayConfig.configPath, externalStorage);
+  await prepareExternalStorage(runtime.runtime, externalStorage, openclawEnv);
   const binary = path.join(runtime.runtime, "node_modules", "openclaw", "openclaw.mjs");
   const child = spawn(process.execPath, [binary, "gateway", "--port", String(gatewayPort), "--bind", "loopback"], {
     cwd: ROOT,
-    env: gatewayEnv(runtime.runtime, stateDir, gatewayConfig.configPath),
+    env: openclawEnv,
     stdio: "inherit"
   });
 
@@ -504,7 +617,7 @@ async function start() {
   const shutdown = (signal) => {
     if (stopping) return;
     stopping = true;
-    log("STOP", "Menghentikan HTTPS proxy dan Gateway...");
+    log("STOP", "Menghentikan proxy HTTPS dan Gateway...");
     if (proxy) {
       try { proxy.close(); } catch (_) {}
     }
@@ -520,21 +633,22 @@ async function start() {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 
   child.once("error", (error) => {
-    log("ERROR", "Tidak dapat menjalankan Gateway: " + error.message);
+    log("ERROR", "Gateway tidak dapat dijalankan: " + error.message);
     process.exitCode = 1;
   });
   child.once("exit", (code, signal) => {
     if (stopping) {
-      log("STOP", "Gateway berhenti dengan bersih.");
+      log("STOP", "Gateway berhasil dihentikan.");
       process.exit(0);
       return;
     }
-    log("ERROR", "Gateway berhenti (exit=" + code + ", signal=" + signal + ").");
+    log("ERROR", "Gateway berhenti (exit=" + code + ", sinyal=" + signal + ").");
     process.exit(code === 0 ? 0 : (code || 1));
   });
 
   await waitForGateway(gatewayPort, child);
-  log("GATEWAY", "Gateway aktif pada loopback port " + gatewayPort + ". Token tersimpan privat di " + gatewayConfig.tokenPath + ".");
+  log("GATEWAY", "Gateway aktif pada port loopback " + gatewayPort + ". Token tersimpan di direktori privat.");
+  await updateExternalBackupSchedule(runtime.runtime, externalStorage, openclawEnv);
 
   const certFile = resolvePath(control.certificateFile, DEFAULTS.certificateFile);
   const keyFile = resolvePath(control.privateKeyFile, DEFAULTS.privateKeyFile);
@@ -543,24 +657,24 @@ async function start() {
     const tlsInfo = validateTls(certFile, keyFile, control.domain);
     if (!tlsInfo.ready) {
       log("SSL", tlsInfo.reason);
-      log("ACTION", "Isi " + certFile + " dan " + keyFile + " dengan sertifikat valid untuk " + control.domain + ", lalu Stop dan Start ulang.");
-      log("SECURITY", "Gateway masih hanya mendengarkan di loopback; tidak ada HTTP publik tanpa TLS.");
+      log("ACTION", "Isi " + certFile + " dan " + keyFile + " dengan sertifikat yang sesuai untuk " + control.domain + ", lalu Stop dan Start ulang.");
+      log("SECURITY", "Gateway hanya mendengarkan di loopback. Akses publik belum dibuka tanpa TLS.");
       return;
     }
     const allocation = detectAllocationPort();
     if (!allocation) {
       log("SSL", "Sertifikat valid, tetapi port alokasi tidak ditemukan.");
-      log("ACTION", "Egg harus menyediakan SERVER_PORT (atau alias port alokasi yang didukung). Tidak ada port yang ditebak.");
+      log("ACTION", "Egg harus menyediakan SERVER_PORT atau alias port alokasi yang didukung. Aplikasi tidak akan menebak port.");
       return;
     }
     proxy = createHttpsProxy(gatewayPort, allocation.port, control, tlsInfo);
     await listen(proxy, allocation.port);
-    log("HTTPS", "Reverse proxy HTTPS aktif: " + control.publicUrl + " -> 127.0.0.1:" + gatewayPort + " -> allocation " + allocation.port + " (" + allocation.source + ").");
-    log("HTTPS", "WebSocket dan HTTP diteruskan; forwarded headers ditulis ulang oleh proxy.");
-    log("SECURITY", "Token Gateway tidak dicetak ke console. Baca file token melalui File Manager bila dibutuhkan.");
+    log("HTTPS", "Proxy HTTPS aktif: " + control.publicUrl + " -> 127.0.0.1:" + gatewayPort + " -> allocation " + allocation.port + " (" + allocation.source + ").");
+    log("HTTPS", "Koneksi HTTP dan WebSocket diteruskan. Header proxy ditulis ulang oleh aplikasi.");
+    log("SECURITY", "Token Gateway tidak ditampilkan di Console. Buka file token melalui File Manager jika diperlukan.");
   } catch (error) {
-    log("SSL", "Validasi/pemasangan HTTPS gagal: " + error.message);
-    log("SECURITY", "Gateway tetap loopback-only. Perbaiki konfigurasi SSL lalu restart.");
+    log("SSL", "Pemeriksaan atau pemasangan HTTPS gagal: " + error.message);
+    log("SECURITY", "Gateway tetap hanya tersedia di loopback. Perbaiki konfigurasi SSL, lalu jalankan ulang server.");
   }
 }
 
