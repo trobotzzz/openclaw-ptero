@@ -142,6 +142,14 @@ function resolvePath(configured, fallback) {
   return path.isAbsolute(value) ? value : path.resolve(ROOT, value);
 }
 
+function ensureSslPlaceholders(certFile, keyFile) {
+  fs.mkdirSync(path.dirname(certFile), { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.dirname(keyFile), { recursive: true, mode: 0o700 });
+  for (const file of [certFile, keyFile]) {
+    if (!fs.existsSync(file)) fs.writeFileSync(file, "", { flag: "wx", mode: 0o600 });
+  }
+}
+
 function validateTls(certFile, keyFile, domain) {
   if (!fs.existsSync(certFile) || !fs.existsSync(keyFile)) return { ready: false, reason: "File sertifikat atau private key belum dibuat." };
   const certPem = fs.readFileSync(certFile, "utf8");
@@ -500,6 +508,7 @@ async function start() {
 
   const certFile = resolvePath(control.certificateFile, DEFAULTS.certificateFile);
   const keyFile = resolvePath(control.privateKeyFile, DEFAULTS.privateKeyFile);
+  ensureSslPlaceholders(certFile, keyFile);
   try {
     const tlsInfo = validateTls(certFile, keyFile, control.domain);
     if (!tlsInfo.ready) {
