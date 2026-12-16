@@ -23,3 +23,27 @@ jobs:
         run: node --check index.js && node --check admin/universal-startup-loader.js
       - name: Jalankan pengujian
         run: npm test
+
+
+  paket-unggah:
+    name: Paket minimal untuk Pterodactyl
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Periksa file yang akan dikemas
+        run: |
+          node --check index.js
+          node --check external-storage.js
+          node -e "JSON.parse(require('node:fs').readFileSync('package.json','utf8')); JSON.parse(require('node:fs').readFileSync('openclaw-ptero.json','utf8')); JSON.parse(require('node:fs').readFileSync('external-storage.json','utf8'));"
+      - name: Buat ZIP minimal
+        run: |
+          mkdir -p dist
+          cp package.json index.js external-storage.js openclaw-ptero.json external-storage.json dist/
+          cd dist
+          zip -9 ../openclaw-pterodactyl.zip package.json index.js external-storage.js openclaw-ptero.json external-storage.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openclaw-pterodactyl-zip
+          path: dist/../openclaw-pterodactyl.zip
+          if-no-files-found: error
+          retention-days: 14
