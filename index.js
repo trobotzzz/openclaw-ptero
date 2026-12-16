@@ -376,7 +376,7 @@ function saveGatewayConfig(stateDir, config, port, externalStorage) {
     if (old !== next) {
       const backup = configPath + ".bak";
       fs.copyFileSync(configPath, backup);
-      log("KONFIGURASI", "Backup konfigurasi sebelumnya: " + backup);
+      log("KONFIGURASI", "Cadangan konfigurasi sebelumnya: " + backup);
     }
   }
   atomicWrite(configPath, next, 0o600);
@@ -429,7 +429,7 @@ async function runOpenClawCli(runtime, args, env) {
 
 async function prepareExternalStorage(runtime, externalStorage, env) {
   if (!externalStorage || !externalStorage.enabled) {
-    log("PENYIMPANAN", "Penyimpanan lokal Pterodactyl digunakan. Cadangan eksternal tidak diaktifkan.");
+    log("PENYIMPANAN", "Penyimpanan server Pterodactyl digunakan. Cadangan di luar server belum diaktifkan.");
     return;
   }
 
@@ -603,20 +603,20 @@ async function start() {
   if (externalStorage.enabled) {
     log("PENYIMPANAN", "Cadangan eksternal Cloudflare R2 diaktifkan.");
   } else {
-    log("PENYIMPANAN", "Tidak ada konfigurasi eksternal. Data aktif tetap disimpan di server Pterodactyl.");
+    log("PENYIMPANAN", "Penyimpanan di luar server tidak diatur. Data aktif tetap disimpan di server Pterodactyl.");
   }
   process.env.OPENCLAW_STATE_DIR = stateDir;
   process.env.OPENCLAW_CONFIG_PATH = path.join(stateDir, "openclaw.json");
 
   const git = findExecutable("git");
   const shell = process.env.SHELL || (process.platform === "win32" ? "cmd.exe" : "/bin/sh");
-  log("PREFLIGHT", "npm=" + (findExecutable("npm") || "tidak ditemukan") + " | git=" + (git || "tidak tersedia (tidak dibutuhkan)") + " | shell=" + shell);
-  log("PREFLIGHT", "Variabel GitHub: " + (resolveGitVariables().repository ? "alamat repositori terdeteksi" : "tidak terdeteksi; proses clone ditangani oleh Egg"));
-  log("PREFLIGHT", "Lokasi data persisten: " + stateDir);
-  log("PREFLIGHT", "Lokasi runtime sementara: " + runtimePath(control));
+  log("PEMERIKSAAN", "npm=" + (findExecutable("npm") || "tidak ditemukan") + " | git=" + (git || "tidak tersedia (tidak dibutuhkan)") + " | shell=" + shell);
+  log("PEMERIKSAAN", "Variabel GitHub: " + (resolveGitVariables().repository ? "alamat repositori terdeteksi" : "tidak terdeteksi; proses clone ditangani oleh Egg"));
+  log("PEMERIKSAAN", "Lokasi data persisten: " + stateDir);
+  log("PEMERIKSAAN", "Lokasi runtime sementara: " + runtimePath(control));
 
   const runtime = await ensureRuntime(control);
-  log("PREFLIGHT", "OpenClaw " + runtime.installedVersion + " | npm " + runtime.npmVersion.major + "." + runtime.npmVersion.minor + "." + runtime.npmVersion.patch);
+  log("PEMERIKSAAN", "OpenClaw " + runtime.installedVersion + " | npm " + runtime.npmVersion.major + "." + runtime.npmVersion.minor + "." + runtime.npmVersion.patch);
 
   const gatewayPort = await freeLocalPort();
   const gatewayConfig = saveGatewayConfig(stateDir, control, gatewayPort, externalStorage);
@@ -655,7 +655,7 @@ async function start() {
   });
   child.once("exit", (code, signal) => {
     if (stopping) {
-      log("STOP", "Gateway berhasil dihentikan.");
+      log("BERHENTI", "Gateway berhasil dihentikan.");
       process.exit(0);
       return;
     }
@@ -664,7 +664,7 @@ async function start() {
   });
 
   await waitForGateway(gatewayPort, child);
-  log("GATEWAY", "Gateway aktif pada port loopback " + gatewayPort + ". Token tersimpan di direktori privat.");
+  log("GATEWAY", "Gateway aktif pada port lokal " + gatewayPort + ". Token tersimpan di direktori privat.");
   await updateExternalBackupSchedule(runtime.runtime, externalStorage, openclawEnv);
 
   const certFile = resolvePath(control.certificateFile, DEFAULTS.certificateFile);
@@ -673,14 +673,14 @@ async function start() {
   try {
     const tlsInfo = validateTls(certFile, keyFile, control.domain);
     if (!tlsInfo.ready) {
-      log("SSL", tlsInfo.reason);
+      log("SERTIFIKAT", tlsInfo.reason);
       log("TINDAKAN", "Isi " + certFile + " dan " + keyFile + " dengan sertifikat yang sesuai untuk " + control.domain + ", lalu Stop dan Start ulang.");
       log("KEAMANAN", "Gateway hanya mendengarkan di loopback. Akses publik belum dibuka tanpa TLS.");
       return;
     }
     const allocation = detectAllocationPort();
     if (!allocation) {
-      log("SSL", "Sertifikat valid, tetapi port alokasi tidak ditemukan.");
+      log("SERTIFIKAT", "Sertifikat valid, tetapi port alokasi tidak ditemukan.");
       log("ACTION", "Egg harus menyediakan SERVER_PORT atau alias port alokasi yang didukung. Aplikasi tidak akan menebak port.");
       return;
     }
@@ -688,10 +688,10 @@ async function start() {
     await listen(proxy, allocation.port);
     log("HTTPS", "Proxy HTTPS aktif: " + control.publicUrl + " -> 127.0.0.1:" + gatewayPort + " -> allocation " + allocation.port + " (" + allocation.source + ").");
     log("HTTPS", "Koneksi HTTP dan WebSocket diteruskan. Header proxy ditulis ulang oleh aplikasi.");
-    log("SECURITY", "Token Gateway tidak ditampilkan di Console. Buka file token melalui File Manager jika diperlukan.");
+    log("KEAMANAN", "Token Gateway tidak ditampilkan di Console. Buka file token melalui Pengelola Berkas jika diperlukan.");
   } catch (error) {
-    log("SSL", "Pemeriksaan atau pemasangan HTTPS gagal: " + error.message);
-    log("SECURITY", "Gateway tetap hanya tersedia di loopback. Perbaiki konfigurasi SSL, lalu jalankan ulang server.");
+    log("SERTIFIKAT", "Pemeriksaan atau pemasangan HTTPS gagal: " + error.message);
+    log("KEAMANAN", "Gateway tetap hanya tersedia di loopback. Perbaiki konfigurasi SSL, lalu jalankan ulang server.");
   }
 }
 
