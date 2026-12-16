@@ -92,7 +92,7 @@ function normalizeExternalStorageConfig(input, savedConfig = {}, savedSecrets = 
     throw new Error("Penyedia cadangan yang didukung saat ini hanya cloudflare-r2.");
   }
 
-  const accountId = cleanString(source.accountId);
+  const accountId = cleanString(source.accountId).toLowerCase();
   const bucket = cleanString(source.bucket);
   const prefix = validatePrefix(cleanString(source.prefix));
   const jurisdiction = cleanString(source.jurisdiction).toLowerCase();
