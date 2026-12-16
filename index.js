@@ -364,6 +364,7 @@ function gatewayEnv(runtime, stateDir, configPath) {
   env.OPENCLAW_HOME = ROOT;
   env.OPENCLAW_STATE_DIR = stateDir;
   env.OPENCLAW_CONFIG_PATH = configPath;
+  env.OPENCLAW_WORKSPACE_DIR = env.OPENCLAW_WORKSPACE_DIR || path.join(stateDir, "workspace");
   env.OPENCLAW_DISABLE_BONJOUR = "1";
   env.PATH = path.join(runtime, "node_modules", ".bin") + path.delimiter + (env.PATH || "");
   return env;
