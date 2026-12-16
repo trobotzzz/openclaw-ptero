@@ -46,10 +46,10 @@ If SSL files are still empty, the Gateway stays loopback-only. Fill in the certi
 - A Pterodactyl Node.js Egg that clones the Git repository before executing its startup process.
 - Node.js **24.16.0 or newer on 24.x**, or **26.1.0 or newer on 26.x**. Security-patched versions such as 24.22.1+ or 26.12.1+ are strongly recommended.
 - npm available on `PATH`.
-- A Pterodactyl allocation exposed to the container as `SERVER_PORT` (or one of the supported port aliases) for public HTTPS.
+- A Pterodactyl allocation exposed to the container as `SERVER_PORT` or an explicit allocation alias (`P_SERVER_PORT`, `SERVER_PORT_1`, `ALLOCATED_PORT`, `PTERODACTYL_SERVER_PORT`). Generic `PORT` is deliberately not trusted because it may be an application default rather than an allocated port.
 - Enough RAM and disk for OpenClaw and its npm dependencies.
 
-Node.js 22 is **not** supported by the current official OpenClaw release. The launcher checks this before installation and stops with a clear diagnostic.
+Node.js 22, 23, 25, and unverified future major versions are **not** accepted by this pinned compatibility policy. The launcher allows only the documented Node 24.16+ and 26.1+ lines and stops before installation otherwise.
 
 ### Git variables
 
