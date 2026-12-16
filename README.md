@@ -29,7 +29,7 @@ The root `package.json` is intentionally a **small compatibility manifest** for 
 
 ### What the first Start does
 
-1. Pterodactyl clones this repository using the Git variables supported by the Egg.
+1. Pterodactyl clones this repository using the Git variables supported by the Egg. For Eggs that cannot clone before startup, a provider can install the optional [Universal Startup Loader](admin/README.md) once.
 2. The Egg can inspect the already-present root `package.json`.
 3. `index.js` checks the Node.js/npm runtime and container write permissions.
 4. It creates `openclaw-ptero.json` and the empty SSL placeholders if they are missing.
@@ -227,6 +227,8 @@ A client-side repository cannot rewrite a provider's immutable Startup Command o
 
 The administrator can make one shared Startup Loader execute `node /home/container/index.js` after the Git checkout, or adjust the Egg's startup template once. After that provider-side change, ordinary clients do not need Admin Panel access.
 
+The optional provider loader is installed once by the hosting administrator. A Client account cannot install it into a shared container image or replace an immutable Startup Command. See [admin/README.md](admin/README.md) for the provider setup.
+
 ### C. Technically impossible from a Client-only repository
 
 - Startup/preflight fails before the Git repository or bootstrap entrypoint exists.
@@ -256,7 +258,7 @@ The following are integration scenarios that still require actual provider Eggs 
 | Node compatibility and environment helper unit tests | Automated by `npm test` |
 | Syntax validation | Automated by CI |
 | Egg clones repository before package preflight | Requires provider Egg |
-| Egg without Git | Not required by this runtime installer; wrapper clone still belongs to Egg |
+| Egg without Git | Supported through the one-time administrator Startup Loader (GitHub Archive fallback); otherwise requires Egg Git integration |
 | `npm start`, `node index.js`, `MAIN_FILE` variants | Requires provider Egg |
 | Public/private wrapper repository clone | Requires provider Git integration and a real credential |
 | Start/restart/stop and `/tmp` loss | Requires Pterodactyl runtime |
