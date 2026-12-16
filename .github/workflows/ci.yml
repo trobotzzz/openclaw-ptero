@@ -20,6 +20,6 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: Check launcher syntax
-        run: node --check index.js
+        run: node --check index.js && node --check admin/universal-startup-loader.js
       - name: Run compatibility tests
         run: npm test
