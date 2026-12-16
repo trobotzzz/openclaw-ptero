@@ -1,10 +1,23 @@
-# Dependencies
-node_modules/
+# Pterodactyl / local deployment
+.openclaw-data/
+.openclaw-runtime/
+.openclaw-runtime.*/
+openclaw-runtime/
+*.backup
+*.bak
+*.previous
+*.staging-*/
 
-# Runtime and persistent data (never commit)
-data/
+# OpenClaw state, sessions, credentials and local databases
 .openclaw/
 .openclaw-*/
+**/openclaw.json
+**/gateway-token.txt
+**/auth-profiles.json
+**/credentials/
+**/sessions/
+**/agents/
+**/workspace/
 *.sqlite
 *.sqlite-*
 *.db
@@ -12,28 +25,16 @@ data/
 *.wal
 *.shm
 
-# Secrets and environment
-.env
-.env.*
-!.env.example
-*.token
-*.secret
-secrets/
-credentials/
-auth-profiles.json
-openclaw.json
+# SSL secrets: placeholders are generated locally by index.js
+ssl/*
+!ssl/.gitkeep
 
-# Logs and diagnostics
-logs/
-*.log
+# Node dependencies and generated files
+node_modules/
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
-report.*.json
-
-# Temporary/cache/build output
-.tmp/
-temp/
+*.log
 .cache/
 .npm/
 coverage/
@@ -41,7 +42,13 @@ dist/
 build/
 *.tsbuildinfo
 
-# SSL: allow only the two intentionally empty placeholders
-ssl/*
-!ssl/origin-cert.pem
-!ssl/origin-key.pem
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
