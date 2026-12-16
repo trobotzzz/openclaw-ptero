@@ -1,0 +1,15 @@
+{
+  "enabled": false,
+  "provider": "cloudflare-r2",
+  "accountId": "",
+  "bucket": "",
+  "prefix": "openclaw",
+  "jurisdiction": "",
+  "accessKeyId": "",
+  "secretAccessKey": "",
+  "encryptionPassphrase": "",
+  "backupInterval": "24h",
+  "keepDaily": 7,
+  "keepWeekly": 4,
+  "keepMonthly": 12
+}
