@@ -63,6 +63,27 @@ Isi variabel yang tersedia pada Egg:
 
 Untuk repository publik ini, username dan token tidak diperlukan. Jangan menaruh token GitHub di file konfigurasi atau repository.
 
+### File bootstrap pertama kali (penting)
+
+Pada Egg yang memeriksa `package.json` sebelum menjalankan aplikasi, buat satu file kecil terlebih dahulu melalui **Files → Create File**:
+
+- Nama: `package.json`
+- Lokasi: direktori utama server (`/home/container/package.json`)
+- Isi: salin seluruh isi dari [bootstrap-package.json](bootstrap-package.json) pada repository ini.
+
+Jangan gunakan manifest contoh yang hanya berisi `"start": "node index.js"`. File itu akan gagal karena `index.js` belum diunduh, seperti error `Cannot find module '/home/container/index.js'`.
+
+File bootstrap ini memiliki tahap `prestart`. Saat `npm start` dipanggil, tahap tersebut mengambil repository GitHub ke direktori server terlebih dahulu, mempertahankan konfigurasi/data yang sudah ada, lalu npm menjalankan `node index.js`. Git digunakan sebagai jalur utama; jika Git tidak tersedia atau clone gagal, bootstrap mencoba arsip GitHub dan memerlukan utilitas `tar`.
+
+**Urutan pertama kali:**
+1. Buat `/home/container/package.json` dan isi dengan konten `bootstrap-package.json` dari repository.
+2. Isi variabel GitHub di Startup.
+3. Pastikan **Command Start Bot** bernilai `npm start`.
+4. Tekan Start dan tunggu pesan `[BOOTSTRAP] Repository berhasil disiapkan`.
+5. Setelah proses berjalan, file aplikasi seperti `index.js`, manifest utama, dan konfigurasi akan tersedia di File Manager.
+
+Bootstrap awal hanya perlu dibuat sekali. Setelah repository berhasil diambil, file `package.json` utama dari repository menggantikan manifest bootstrap. Untuk pemasangan berikutnya, proses Start memakai file repository tersebut.
+
 ### Perintah Egg
 
 Jika Egg menyediakan kolom perintah instalasi dan perintah mulai, gunakan:
