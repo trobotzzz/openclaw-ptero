@@ -40,10 +40,10 @@ jobs:
           mkdir -p dist
           cp package.json index.js external-storage.js openclaw-ptero.json external-storage.json dist/
           cd dist
-          zip -9 ../openclaw-pterodactyl.zip package.json index.js external-storage.js openclaw-ptero.json external-storage.json
+          zip -9 openclaw-pterodactyl.zip package.json index.js external-storage.js openclaw-ptero.json external-storage.json
       - uses: actions/upload-artifact@v4
         with:
           name: openclaw-pterodactyl-zip
-          path: dist/../openclaw-pterodactyl.zip
+          path: dist/openclaw-pterodactyl.zip
           if-no-files-found: error
           retention-days: 14
