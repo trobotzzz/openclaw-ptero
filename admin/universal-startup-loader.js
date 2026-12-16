@@ -133,6 +133,9 @@ function extractTarGz(archive, destination) {
       let entryPath = paxPath || longName || headerPath;
       paxPath = "";
       longName = "";
+      if (entryPath.startsWith("/") || /^[A-Za-z]:/.test(entryPath) || entryPath.includes("\0")) {
+        throw new Error("Archive ditolak: absolute path tidak diizinkan.");
+      }
       const parts = entryPath.split("/");
       if (parts.length > 1) entryPath = parts.slice(1).join("/");
       // GitHub tarballs wrap files in one generated top-level directory; skip that directory record.
